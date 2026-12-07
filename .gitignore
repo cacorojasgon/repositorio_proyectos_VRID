@@ -1,0 +1,15 @@
+# Datos reales: nunca versionar (ADR-0001)
+data/privado/
+*.csv
+seguimiento_postulaciones_*.json
+borrador_anterior_*.json
+
+# Compilados
+dist/
+
+node_modules/
+.env
+.env.*
+.DS_Store
+*.log
+test-results/
