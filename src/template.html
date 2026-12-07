@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Seguimiento postulaciones I+D</title>
+<style>
+/*@@CSS@@*/
+</style>
+</head>
+<body>
+<header>
+ <div><div class="eb">Universidad Andrés Bello · Dirección General de Investigación</div>
+ <h1>Seguimiento de postulaciones I+D 2026-2027</h1></div>
+ <div class="hact"><div class="st" id="st" role="status" aria-live="polite"></div>
+ <button class="btn s" id="bDraft" hidden>Descargar borrador anterior</button>
+ <button class="btn s" id="bJson">Exportar JSON</button>
+ <button class="btn s" id="bImp">Importar JSON</button>
+ <input type="file" id="fImp" accept="application/json,.json" hidden>
+ <button class="btn s" id="bDesc" hidden>Descartar cambios</button>
+ <button class="btn" id="bCsv">Exportar CSV</button>
+ <button class="btn p" id="bSave" disabled>Guardar cambios</button></div>
+</header>
+<nav id="nav" role="tablist" aria-label="Secciones"></nav>
+<div id="app" role="tabpanel"></div>
+<div id="ovl"></div>
+<script type="application/json" id="state">
+@@ESTADO@@
+</script>
+<script>
+/*@@REGLAS@@*/
+/*@@APP@@*/
+</script></body></html>
