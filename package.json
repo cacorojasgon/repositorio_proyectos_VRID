@@ -10,7 +10,7 @@
   "scripts": {
     "build": "node scripts/build.mjs data/ejemplo.json dist/index.html",
     "build:publicar": "node scripts/build.mjs --sin-demo dist/publicar/index.html",
-    "build:vercel": "node scripts/build.mjs --sin-demo dist/index.html --servidor",
+    "build:vercel": "node scripts/build.mjs --sin-demo dist/index.html --vercel",
     "build:pruebas": "node scripts/build.mjs --sin-demo dist/pruebas/index.html --pruebas-servidor",
     "dev:servidor": "npm run build:pruebas && node servidor/local.mjs dist/pruebas/index.html 3000",
     "validate": "node scripts/validate.mjs data/ejemplo.json 2026-12-11",

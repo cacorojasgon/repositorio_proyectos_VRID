@@ -104,3 +104,44 @@ test('variables de entorno: nombre exacto, con prefijo de integración y diagnó
   assert.equal(variable({ OTRA: 'z', DATABASE_URL: '' }, 'DATABASE_URL'), '');
   assert.deepEqual(nombresPresentes({ CLERK_SECRET_KEY: 's', B_CLERK_X: 'v', VACIA_CLERK: '', OTRA: 'o' }, 'CLERK'), ['B_CLERK_X', 'CLERK_SECRET_KEY']);
 });
+
+test('despliegue por etapas: sin clave de Clerk compila la demostración; con MODO_DESPLIEGUE=servidor exige la clave', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { mkdtempSync, readFileSync: leer } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(tmpdir() + '/etapas-');
+  const limpio = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.includes('CLERK') && k !== 'MODO_DESPLIEGUE'));
+  const compilar = (env, salida) => spawnSync(process.execPath, ['scripts/build.mjs', '--sin-demo', salida, '--vercel'], { env: { ...limpio, ...env }, encoding: 'utf8' });
+  const r1 = compilar({}, dir + '/a.html');
+  assert.equal(r1.status, 0, r1.stderr);
+  const html = leer(dir + '/a.html', 'utf8');
+  assert.match(html, /<script type="application\/json" id="config">null<\/script>/);
+  assert.match(html, /connect-src 'self'/);
+  assert.doesNotMatch(html, /id="demo">null</);
+  const r2 = compilar({ MODO_DESPLIEGUE: 'servidor' }, dir + '/b.html');
+  assert.equal(r2.status, 1);
+  assert.match(r2.stderr, /Falta la clave pública de Clerk/);
+  const pk = 'pk_test_' + Buffer.from('ejemplo.clerk.accounts.dev$').toString('base64');
+  const r3 = compilar({ NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk }, dir + '/c.html');
+  assert.equal(r3.status, 0, r3.stderr);
+  assert.match(leer(dir + '/c.html', 'utf8'), /"api":"\/api"/);
+  const r4 = compilar({ NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk, MODO_DESPLIEGUE: 'demostracion' }, dir + '/d.html');
+  assert.equal(r4.status, 0, r4.stderr);
+  assert.match(leer(dir + '/d.html', 'utf8'), /id="config">null</);
+  assert.equal(compilar({ MODO_DESPLIEGUE: 'otro' }, dir + '/e.html').status, 1);
+});
+
+test('estado de la conexión: informa piezas faltantes sin sesión ni valores', async () => {
+  const guardado = { ...process.env };
+  for (const k of Object.keys(process.env)) if (/CLERK|DATABASE_URL|POSTGRES_URL|MODO_DESPLIEGUE/.test(k)) delete process.env[k];
+  try {
+    const { default: handler } = await import('../api/index.js');
+    let estado = 0, cuerpo = null;
+    const res = { setHeader() {}, status(s) { estado = s; return this; }, json(c) { cuerpo = c; }, end() {} };
+    await handler({ method: 'GET', url: '/api/index?ruta=estado', headers: {} }, res);
+    assert.equal(estado, 200);
+    assert.deepEqual({ base: cuerpo.base, identidad: cuerpo.identidad, modo: cuerpo.modo }, { base: 'falta', identidad: 'falta', modo: 'auto' });
+    await handler({ method: 'GET', url: '/api/index?ruta=datos', headers: {} }, res);
+    assert.equal(estado, 503);
+  } finally { Object.assign(process.env, guardado); }
+});

@@ -2,6 +2,9 @@
 
 ## [Sin publicar]
 
+### Agregado
+- Despliegue por etapas en Vercel: sin clave de Clerk se publica la demostración; `MODO_DESPLIEGUE` fija el modo y `GET /api/estado` informa las piezas conectadas (docs/DESPLIEGUE-POR-ETAPAS.md).
+
 ### Corregido
 - Las variables de Clerk y Neon se reconocen aunque la integración de Vercel las haya creado con prefijo; se acepta `POSTGRES_URL` como alternativa a `DATABASE_URL`.
 - El error de compilación por falta de la clave pública de Clerk muestra el entorno de Vercel y los nombres (no los valores) de las variables de Clerk disponibles.

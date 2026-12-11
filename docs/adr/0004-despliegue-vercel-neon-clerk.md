@@ -27,3 +27,7 @@ La herramienta funciona como artefacto de Claude, con la base compartida y la id
 - Una instancia de producción de Clerk requiere un dominio propio (por ejemplo, un subdominio institucional). Mientras tanto, la instancia de desarrollo funciona en el dominio de Vercel con sus límites.
 - El despliegue falla en la compilación si falta la clave pública de Clerk, y la API responde 503 si faltan la base o la clave secreta. No hay modo degradado silencioso.
 - `servidor/local.mjs` reproduce la API con PGlite e identidad simulada, para desarrollo y pruebas. La función de producción no acepta esa identidad.
+
+## Nota posterior: conexión por etapas
+
+La compilación en Vercel ya no exige la clave de Clerk: sin ella publica la demostración (datos de ejemplo, solo en el navegador). Así el sitio se verifica antes de conectar Neon y Clerk, y cada servicio se agrega con su propia verificación. `MODO_DESPLIEGUE=servidor` restituye la exigencia una vez en operación. Detalle en `docs/DESPLIEGUE-POR-ETAPAS.md`.

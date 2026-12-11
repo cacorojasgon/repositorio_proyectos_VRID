@@ -6,6 +6,9 @@
 //    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY o CLERK_PUBLISHABLE_KEY (con o sin prefijo); agrega una política de seguridad
 //    de contenido que solo admite la API propia y el dominio de Clerk.
 //  - --pruebas-servidor: como --servidor, con identidad simulada (solo para pruebas locales).
+//  - --vercel: despliegue por etapas. Según MODO_DESPLIEGUE (demostracion | servidor | auto, por omisión
+//    auto) compila en modo servidor o, si aún no hay clave de Clerk, en modo demostración con los datos
+//    de ejemplo, que quedan solo en el navegador. Con MODO_DESPLIEGUE=servidor, la falta de clave es error.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { cargarReglas } from './reglas-node.mjs';
@@ -19,15 +22,29 @@ const salida = resolve(pos[1] || `${raiz}/dist/index.html`);
 const leer = p => readFileSync(resolve(raiz, p), 'utf8');
 const falla = m => { console.error('✖ ' + m); process.exit(1); };
 
+// Despliegue por etapas en Vercel: decide si la página usa el servidor o queda en demostración.
+let servidor = banderas.includes('--servidor'), fuenteDemo = arg;
+if (banderas.includes('--vercel')) {
+  const modo = String(process.env.MODO_DESPLIEGUE || 'auto').trim().toLowerCase();
+  if (!['auto', 'demostracion', 'servidor'].includes(modo)) falla(`MODO_DESPLIEGUE debe ser demostracion, servidor o auto (es «${modo}»).`);
+  const hayClerk = !!variable(process.env, 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', 'CLERK_PUBLISHABLE_KEY');
+  servidor = modo === 'servidor' || (modo === 'auto' && hayClerk);
+  if (servidor) fuenteDemo = '--sin-demo';
+  else {
+    fuenteDemo = `${raiz}/data/ejemplo.json`;
+    console.log(`ℹ Etapa de demostración (MODO_DESPLIEGUE=${modo}${hayClerk ? '' : ', sin clave de Clerk'}): la página usa los datos de ejemplo y no escribe en el servidor.`);
+  }
+}
+
 let demo = null;
-if (arg !== '--sin-demo') {
-  demo = JSON.parse(readFileSync(resolve(arg), 'utf8'));
+if (fuenteDemo !== '--sin-demo') {
+  demo = JSON.parse(readFileSync(resolve(fuenteDemo), 'utf8'));
   const { errores } = cargarReglas().validarConjunto(demo, null);
-  if (errores.length) falla(`${errores.length} errores en ${arg}:\n  - ` + errores.slice(0, 20).join('\n  - '));
+  if (errores.length) falla(`${errores.length} errores en ${fuenteDemo}:\n  - ` + errores.slice(0, 20).join('\n  - '));
 }
 
 let config = null, csp = '';
-if (banderas.includes('--servidor')) {
+if (servidor) {
   const pk = variable(process.env, 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', 'CLERK_PUBLISHABLE_KEY');
   const m = pk.match(/^pk_(test|live)_(.+)$/);
   if (!m) {
@@ -44,6 +61,9 @@ if (banderas.includes('--servidor')) {
     `worker-src 'self' blob:`, `font-src 'self' data:`, `base-uri 'none'`, `form-action 'self'`].join('; ');
 } else if (banderas.includes('--pruebas-servidor')) {
   config = { api: '/api', pruebas: true };
+  csp = `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'`;
+} else if (banderas.includes('--vercel')) {
+  // Demostración publicada: sin conexiones externas.
   csp = `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'`;
 }
 
@@ -62,5 +82,5 @@ const html = leer('src/template.html')
 
 mkdirSync(dirname(salida), { recursive: true });
 writeFileSync(salida, html);
-const modo = config ? (config.pruebas ? 'servidor de pruebas' : `servidor con Clerk (${config.clerk.host})`) : 'artefacto o modo local';
+const modo = config ? (config.pruebas ? 'servidor de pruebas' : `servidor con Clerk (${config.clerk.host})`) : banderas.includes('--vercel') ? 'Vercel, etapa de demostración' : 'artefacto o modo local';
 console.log(`✔ ${salida} (${(html.length / 1024).toFixed(1)} KB) · ${modo} · ${demo ? `demostración con ${demo.proyectos.length} proyectos` : 'sin datos de demostración'}`);
