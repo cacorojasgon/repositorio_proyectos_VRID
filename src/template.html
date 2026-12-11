@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+@@CSP@@
 <title>Seguimiento de proyectos I+D UNAB</title>
 <style>
 /*@@CSS@@*/
@@ -26,6 +27,8 @@
 <input type="file" id="fImp" accept="application/json,.json" hidden>
 <!-- Datos de demostración: solo se usan sin base compartida y con el navegador vacío. -->
 <script type="application/json" id="demo">@@DEMO@@</script>
+<!-- Configuración del despliegue propio (API e identidad); null en el artefacto y en modo local. -->
+<script type="application/json" id="config">@@CONFIG@@</script>
 <script>
 /*@@REGLAS@@*/
 /*@@STORE@@*/

@@ -15,6 +15,28 @@ Cada documento guardado lleva además:
 
 La colección `historial` registra cada creación, edición (con los campos cambiados), eliminación e importación: `t`, `autorId`, `col`, `doc`, `accion`, `resumen`.
 
+## Almacenamiento en el despliegue propio (Vercel)
+
+Postgres (Neon), dos tablas creadas por la API si no existen (`servidor/nucleo.mjs`, `ESQUEMA`):
+
+| Tabla | Columnas | Uso |
+|---|---|---|
+| registros | col, id (clave primaria compuesta), data (JSON del registro sin `id`, `actualizado` ni `autorId`), actualizado, autor_id | Un registro por fila, para todas las colecciones |
+| historial | n (secuencia), t, autor_id, col, doc, accion, resumen | Creaciones, ediciones, eliminaciones e importaciones; la API entrega las 500 más recientes |
+
+`actualizado` es texto ISO generado por el servidor y es la base del control de edición concurrente. `autor_id` es el identificador de la persona en Clerk.
+
+API (todas con `Authorization: Bearer <token de sesión de Clerk>`):
+
+| Método y ruta | Uso |
+|---|---|
+| GET /api/sesion | Persona y permiso de escritura |
+| GET /api/datos | Todas las colecciones y el historial; admite `If-None-Match` (304 sin cambios) |
+| PUT /api/registros/{colección}/{id} | Crear (sin `base`) o editar (con `base` = `actualizado` leído); 409 si otra persona cambió el registro |
+| DELETE /api/registros/{colección}/{id} | Eliminar; 409 si tiene registros asociados |
+| POST /api/importar | Importar un conjunto completo (formato de abajo) |
+| POST /api/perfiles | Nombres para mostrar a partir de identificadores |
+
 ## Formato de importación y exportación
 
 ```

@@ -1,5 +1,20 @@
 # Cambios
 
+## 0.4.0 · 11-12-2026
+
+Despliegue propio en Vercel con datos compartidos (ADR-0004). La herramienta sigue funcionando como artefacto y en modo local.
+
+### Agregado
+- API en una función de Vercel (`api/index.js`), con Postgres en Neon e identidad con Clerk.
+- Ingreso con Clerk, restricción por dominio de correo y rol de edición por persona.
+- Validación, bloqueo de eliminación, control de edición concurrente atómico, autoría e historial en el servidor, con las mismas reglas de la página.
+- Servidor local con Postgres en memoria e identidad simulada (`npm run dev:servidor`).
+- Pruebas de la API (8) y de la interfaz contra el servidor local (4).
+
+### Cambiado
+- Bloqueo de eliminación y resumen de cambios pasan a `src/reglas.js`, para usarlos en la página y en el servidor.
+- `vercel.json`: compilación del modo servidor, reescritura de `/api/*`, región São Paulo y política de seguridad de contenido acotada a Clerk.
+
 ## 0.3.0 · 11-12-2026
 
 Consolida el seguimiento de postulaciones y la cartera de proyectos adjudicados en una sola herramienta (ADR-0003). Detalle y evidencia en `docs/AUDITORIA-CARTERA-2026-12-11.md`.

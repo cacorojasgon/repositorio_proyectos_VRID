@@ -22,11 +22,12 @@ jobs:
           if git ls-files | grep -E '^data/privado/|\.csv$'; then
             echo "::error::Hay datos reales versionados (ver ADR-0001)"; exit 1
           fi
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm run validate
       - run: npm test
       - run: npm run build
       - run: npm run build:publicar
+      - run: npm run build:pruebas
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
@@ -35,3 +36,4 @@ jobs:
           path: |
             dist/index.html
             dist/publicar/index.html
+            dist/pruebas/index.html

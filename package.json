@@ -1,6 +1,6 @@
 {
   "name": "seguimiento-id-unab",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Seguimiento de proyectos I+D con participación UNAB: postulación, resultado, listas de espera, ejecución, obligaciones y coordinación DGI–DITT.",
   "type": "module",
@@ -10,13 +10,22 @@
   "scripts": {
     "build": "node scripts/build.mjs data/ejemplo.json dist/index.html",
     "build:publicar": "node scripts/build.mjs --sin-demo dist/publicar/index.html",
+    "build:vercel": "node scripts/build.mjs --sin-demo dist/index.html --servidor",
+    "build:pruebas": "node scripts/build.mjs --sin-demo dist/pruebas/index.html --pruebas-servidor",
+    "dev:servidor": "npm run build:pruebas && node servidor/local.mjs dist/pruebas/index.html 3000",
     "validate": "node scripts/validate.mjs data/ejemplo.json 2026-12-11",
     "migrar": "node scripts/migrar.mjs",
-    "test": "node --test tests/reglas.test.mjs",
-    "test:e2e": "node --test tests/e2e.test.mjs",
-    "check": "npm run validate && npm test && npm run build && npm run build:publicar && npm run test:e2e"
+    "test:reglas": "node --test tests/reglas.test.mjs",
+    "test": "node --test tests/reglas.test.mjs tests/servidor.test.mjs",
+    "test:e2e": "node --test tests/e2e.test.mjs tests/e2e-servidor.test.mjs",
+    "check": "npm run validate && npm test && npm run build && npm run build:publicar && npm run build:pruebas && npm run test:e2e"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "playwright": "^1.49.0"
+  },
+  "dependencies": {
+    "@clerk/backend": "^3.38.0",
+    "@neondatabase/serverless": "^1.2.2"
   }
 }

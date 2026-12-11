@@ -31,7 +31,8 @@ const VISTAS = [
   ['sesiones', 'Sesiones DGI–DITT'], ['convocatorias', 'Convocatorias y requisitos'], ['datos', 'Datos e historial']];
 const UI = { q: '', conv: 'todas', estado: 'todos', rol: 'todos', cq: '', crol: 'Beneficiaria principal', cfase: 'todas', oProy: 'todos', oEst: 'todos', oHoriz: 'todos', tTipo: 'todos', tEst: 'abiertas', tq: '', bProy: 'todos' };
 const vistaActual = () => { const h = location.hash.slice(1); return VISTAS.some(([k]) => k === h) ? h : 'resumen'; };
-const editable = () => ST.mode !== 'conectando' && ST.cargado && ST.puedeEscribir;
+const compartido = () => ST.mode === 'compartido' || ST.mode === 'servidor';
+const editable = () => !['conectando', 'sin-sesion'].includes(ST.mode) && ST.cargado && ST.puedeEscribir;
 const btn = (txt, attrs, cls) => editable() ? `<button type="button" class="btn ${cls || ''}" ${attrs}>${txt}</button>` : '';
 
 /* ---------- Vistas ---------- */
@@ -296,7 +297,7 @@ function viewDatos() {
   <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-action="json">Exportar JSON</button><button class="btn" data-action="csv" data-que="postulaciones">CSV de postulaciones</button><button class="btn" data-action="csv" data-que="cartera">CSV de cartera</button>${btn('Importar JSON', 'data-action="importar"', 'primary')}</div></section>
   <section class="panel"><h3>Historial de cambios</h3>
   ${H.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha y hora</th><th>Autoría</th><th>Acción</th><th>Registro</th><th>Detalle</th></tr></thead><tbody>${H.map(h => `<tr><td class="nowrap">${esc(new Date(h.t).toLocaleString('es-CL'))}</td><td>${h.autorId ? `<span data-uid="${esc(h.autorId)}">…</span>` : '<span class="muted">Sin identificar</span>'}</td><td>${esc(h.accion)}</td><td class="code">${esc(h.col)}${h.col === 'proyectos' ? ' · ' + esc(lab(h.doc)) : ''}</td><td>${esc(h.resumen)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Sin cambios registrados.</div>'}
-  <p class="note">${ST.mode === 'compartido' ? 'La autoría se toma de la cuenta con la que cada persona abre la herramienta.' : 'En modo local no hay identificación de personas.'}</p></section>`;
+  <p class="note">${compartido() ? 'La autoría se toma de la cuenta con la que cada persona abre la herramienta.' : 'En modo local no hay identificación de personas.'}</p></section>`;
 }
 
 const VIEWFN = { resumen: viewResumen, postulaciones: viewPostulaciones, 'listas-espera': viewListas, cartera: viewCartera, obligaciones: viewObligaciones, tareas: viewTareas, bitacora: viewBitacora, sesiones: viewSesiones, convocatorias: viewConvocatorias, datos: viewDatos };
@@ -451,7 +452,8 @@ async function importar(file) {
 /* ---------- Render ---------- */
 function setConn() {
   const el = $('#conn'), t = $('#connText'); el.classList.remove('shared', 'local');
-  if (ST.mode === 'compartido') {
+  if (ST.mode === 'sin-sesion') { el.classList.add('local'); t.textContent = 'Ingresa con tu cuenta para ver los datos'; return; }
+  if (compartido()) {
     el.classList.add(ST.cargado ? 'shared' : 'local');
     t.textContent = ST.sinRespuesta ? 'La base compartida no responde; la edición está bloqueada' : !ST.cargado ? 'Cargando datos compartidos…' : ST.puedeEscribir ? 'Datos compartidos con el equipo' : 'Datos compartidos · solo lectura';
   } else if (ST.mode === 'local') { el.classList.add('local'); t.textContent = 'Modo local: los cambios quedan solo en este navegador' + (ST.demo ? ' · demostración' : ''); }
@@ -461,6 +463,7 @@ function render() { if (pend) return; pend = true; requestAnimationFrame(() => {
 function renderAhora() {
   const v = vistaActual(), main = $('#main');
   const ae = document.activeElement, aid = ae && ae.id && main.contains(ae) ? ae.id : null, selr = aid && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null;
+  if (ST.mode === 'sin-sesion') { vistaIngreso(); setConn(); return; }
   $('#nav').innerHTML = VISTAS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ''}>${l}</a>`).join('') + '<p class="navnote">Fuentes: plataforma de Seguimiento y Control ANID, bases y resoluciones de cada concurso, registros DGI y DITT.</p>';
   main.innerHTML = (ST.error ? `<div class="banner">${esc(ST.error)}</div>` : '') + VIEWFN[v]();
   if (aid) { const el = document.getElementById(aid); if (el) { el.focus(); if (selr && el.setSelectionRange) try { el.setSelectionRange(selr[0], selr[1]); } catch (e) { /* tipo sin selección */ } } }
@@ -512,9 +515,40 @@ document.addEventListener('keydown', e => {
   if (v && document.contains(v)) v.focus(); d._volver = null; }));
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 
+/* ---------- Identidad en el despliegue propio (Clerk) ---------- */
+let clerk = null;
+function vistaIngreso() {
+  $('#nav').innerHTML = '';
+  if (!$('#ingreso')) $('#main').innerHTML = '<h2>Ingresar</h2><p class="lede">Esta herramienta contiene información interna de proyectos. Ingresa con tu cuenta institucional.</p><div id="ingreso"></div>';
+  if (clerk && !$('#ingreso').childElementCount) clerk.mountSignIn($('#ingreso'), { forceRedirectUrl: location.href, signUpForceRedirectUrl: location.href });
+}
+function cargarClerk(cfg) {
+  return new Promise((ok, mal) => {
+    const sc = document.createElement('script');
+    sc.src = `https://${cfg.clerk.host}/npm/@clerk/clerk-js@${cfg.clerk.version}/dist/clerk.browser.js`;
+    sc.crossOrigin = 'anonymous'; sc.async = true; sc.dataset.clerkPublishableKey = cfg.clerk.publishableKey;
+    sc.onload = () => ok(window.Clerk); sc.onerror = () => mal(new Error('No fue posible cargar el servicio de identidad.'));
+    document.head.appendChild(sc);
+  });
+}
+async function iniciarServidor(cfg) {
+  let token;
+  if (cfg.pruebas) token = async () => window.__TOKEN_PRUEBA__ || 'prueba:u-prueba';
+  else {
+    try { clerk = await cargarClerk(cfg); await clerk.load({ telemetry: false }); }
+    catch (e) { $('#main').innerHTML = `<div class="banner">${esc(e.message)}</div>`; return; }
+    if (!clerk.user) { ST.mode = 'sin-sesion'; renderAhora(); return; }
+    const caja = document.createElement('div'); caja.className = 'cuenta'; $('.topbar').appendChild(caja); clerk.mountUserButton(caja);
+    token = () => clerk.session.getToken();
+  }
+  ST.init({ servidor: { api: cfg.api, token }, onChange: render });
+}
+
 /* ---------- Arranque ---------- */
 let demo = null; try { demo = JSON.parse($('#demo').textContent || 'null'); } catch (e) { demo = null; }
+let cfg = null; try { cfg = JSON.parse(($('#config') || {}).textContent || 'null'); } catch (e) { cfg = null; }
 renderAhora();
-ST.init({ claude: window.claude, demo, onChange: render });
+if (cfg && cfg.api) iniciarServidor(cfg);
+else ST.init({ claude: window.claude, demo, onChange: render });
 if (window.claude && window.claude.use) window.claude.use('downloads').then(x => { dl = x; }).catch(() => { /* sin descargas */ });
 })();

@@ -234,10 +234,27 @@
     if (oblSin) avisos.push({ proy: null, msg: `${oblSin} obligaciones pendientes sin responsable` });
     return { errores, avisos };
   }
+  /* Motivo que impide eliminar un registro, o null. D: {coleccion: [registros]}. Lo usan la página y el servidor. */
+  function bloqueoEliminacion(col, id, D) {
+    const L = c => (D && D[c]) || [];
+    if (col === 'proyectos') {
+      const n = ['tareas', 'obligaciones', 'alertas', 'riesgos', 'bitacora'].reduce((s, c) => s + L(c).filter(x => x.proyecto === id).length, 0) + L('proyectos').filter(p => p.antecedente === id).length;
+      if (n) return `Tiene ${n} registros asociados (tareas, obligaciones, bitácora o repostulaciones). Elimínalos o reasígnalos primero.`;
+    }
+    if (col === 'convocatorias' && L('proyectos').some(p => p.conv === id)) return 'La convocatoria tiene postulaciones asociadas.';
+    if (col === 'sesiones' && L('tareas').some(t => t.sesion === id)) return 'La sesión tiene compromisos asociados.';
+    return null;
+  }
+  /* Resumen de un cambio para el historial: campos de contenido que difieren. */
+  function resumenCambio(antes, despues) {
+    if (!antes) return 'Registro creado';
+    const ks = [...new Set([...Object.keys(antes), ...Object.keys(despues)])].filter(k => k !== 'id' && !META.includes(k) && JSON.stringify(antes[k] ?? '') !== JSON.stringify(despues[k] ?? ''));
+    return ks.length ? 'Campos: ' + ks.join(', ') : 'Sin cambios de contenido';
+  }
   const conjuntoVacio = () => Object.fromEntries(COLS.map(c => [c, []]));
 
   g.Reglas = Object.freeze({ INSTRUMENTOS, ESTADOS, ROLES, FASES, SC, REPOST, TAREA_TIPOS, TAREA_EST, UNIDADES, OBL_EST, BIT_TIPOS,
     BIT_EST, NIVEL, IMPACTO, SUGERIDAS, LIM, CARTERA, SCHEMA, COLS, META, RE_ID, parseD, diasEntre, sumarMeses, terminoEfectivo,
     inicioEstimado, enCartera, enviadas, conResultado, tasaAdjudicacion, posVigente, mejorPosicionLE, situacion, tareasSugeridas, obligacionVencida,
-    celdaCSV, normTitulo, erroresRegistro, validarConjunto, conjuntoVacio });
+    celdaCSV, normTitulo, erroresRegistro, validarConjunto, conjuntoVacio, bloqueoEliminacion, resumenCambio });
 })(globalThis);

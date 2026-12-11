@@ -6,7 +6,13 @@ Herramienta institucional para seguir, en un solo lugar, los proyectos de I+D co
 - Adjudicación y ejecución: cartera por instrumento y concurso, situación de cada proyecto, plazos, obligaciones, alertas, riesgos y bitácora de gestiones.
 - Coordinación: tareas con responsable y fecha, y sesiones mensuales DGI–DITT con sus compromisos.
 
-Es una página HTML autocontenida para el entorno de artefactos de Claude. Los datos se guardan en la base compartida del artefacto, un documento por registro, con control de edición concurrente e historial de cambios con autoría (ADR-0003). Fuera de ese entorno funciona en modo local, con los datos en el navegador.
+El mismo código funciona de tres maneras:
+
+- Despliegue propio en Vercel, con Postgres (Neon) e ingreso con Clerk (ADR-0004).
+- Artefacto de Claude, con la base compartida del artefacto (ADR-0003).
+- Modo local, con los datos en el navegador, para demostración.
+
+En los dos primeros hay control de edición concurrente e historial de cambios con autoría.
 
 > Este repositorio no contiene datos reales. Nombres de personas, resultados y observaciones internas se gestionan fuera del control de versiones (ADR-0001).
 
@@ -19,6 +25,13 @@ src/
   reglas.js       esquema, reglas de negocio y validación, sin DOM
   store.js        almacenamiento: base compartida o navegador
   app.js          interfaz
+api/
+  index.js        función de Vercel: todas las rutas /api/*
+servidor/
+  nucleo.mjs      rutas, autorización, validación y concurrencia (sin dependencias de plataforma)
+  neon.mjs        adaptador de Postgres (Neon)
+  clerk.mjs       verificación de sesión y perfiles (Clerk)
+  local.mjs       servidor local con Postgres en memoria e identidad simulada
 scripts/
   build.mjs       compila src/ en un HTML autocontenido (con o sin datos de demostración)
   validate.mjs    valida un archivo de datos y lista avisos de calidad
@@ -49,7 +62,35 @@ npm run check
 
 `npm run check` valida los datos de ejemplo, ejecuta las pruebas de reglas y migración, compila `dist/index.html` con la demostración y prueba la interacción en Chromium con una base compartida simulada.
 
-## Publicar la herramienta
+## Desplegar en Vercel
+
+Servicios (equipo «UNAB projects» en Vercel):
+
+1. Proyecto de Vercel conectado a este repositorio. Framework Preset «Other»; la configuración se toma de `vercel.json`.
+2. Base Postgres: en el proyecto, Storage → Neon (Marketplace). Elegir la región más cercana a São Paulo disponible. Agrega `DATABASE_URL`.
+3. Identidad: Integrations → Clerk (Marketplace). Agrega `CLERK_SECRET_KEY` y `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`.
+4. Variables propias, en Settings → Environment Variables:
+
+| Variable | Ejemplo | Uso |
+|---|---|---|
+| DOMINIOS_PERMITIDOS | unab.cl | Solo correos de estos dominios acceden (separar con comas) |
+| EDITORES | correo1@unab.cl,correo2@unab.cl | Pueden editar, además de quienes tengan `rol: "editor"` en Clerk |
+| ORIGENES_AUTORIZADOS | https://seguimiento.ejemplo.cl | Opcional: dominios propios desde los que se aceptan sesiones; por omisión, los del despliegue |
+
+5. En Clerk: activar el ingreso con Microsoft o correo y, si el plan lo permite, restringir el registro a @unab.cl. Para dar edición a una persona, agregar en sus metadatos públicos `{"rol": "editor"}`.
+6. Volver a desplegar. Con la base vacía, una persona editora importa `data/privado/consolidado.json` desde «Datos e historial».
+
+Sin la clave pública de Clerk la compilación falla. Sin `DATABASE_URL` o `CLERK_SECRET_KEY`, la API responde 503 con el motivo.
+
+Para desarrollar sin servicios externos:
+
+```bash
+npm run dev:servidor
+```
+
+Abre la herramienta en http://localhost:3000 con Postgres en memoria e identidad simulada.
+
+## Publicar como artefacto de Claude
 
 1. Compilar la versión sin datos de demostración:
 
