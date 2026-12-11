@@ -1,0 +1,16 @@
+<!DOCTYPE html><html><body><script>
+// Fixture ficticio con la forma de la herramienta de cartera de adjudicados
+const INSTRUMENTOS = { "IDeA I+D": { color: "#111" }, "FONIS": { color: "#222" } };
+const P_BASE = [
+ { code:"FX25I01", inst:"IDeA I+D", conc:"IDeA I+D 2025", rex:"REX ficticia 5/2025 (fallo)", rol:"Principal", titulo:"Recubrimientos ficticios", entidades:"UNAB", region:"Biobío", dir:"Investigador ficticio E", sexo:"", dur:24, monto:230000000, cuotas:"3", fuente:"", nota:"4,90", area:"AG", sc:"Normal", termino:"2027-06-30", cat:"Vigente", informeFinal:null, origenLE:false, extra:"" },
+ { code:"FX24I02", inst:"IDeA I+D", conc:"IDeA I+D 2024", rex:"Resolución de fallo no incorporada", rol:"Asociada", titulo:"Proyecto ficticio asociado", entidades:"Universidad ficticia; UNAB", region:"", dir:"", sexo:"", dur:null, monto:null, cuotas:"", fuente:"", nota:"", area:"", sc:"", termino:"", cat:"Asociada", informeFinal:false, origenLE:false, extra:"" },
+ { code:"FX25F09", inst:"FONIS", conc:"FONIS 2025", rex:"REX ficticia 9/2025", rol:"Principal", titulo:"Rehabilitación ficticia", entidades:"UNAB", region:"", dir:"", sexo:"", dur:24, monto:95000000, cuotas:"", fuente:"", nota:"4,70", area:"", sc:"Normal", termino:"2027-08-31", cat:"Vigente", informeFinal:null, origenLE:true, extra:"" }
+];
+const WL = [
+ { code:"FX25F07", conc:"FONIS 2025", rex:"REX ficticia 9/2025", pos:12, nota:"4,62", entidades:"UNAB", region:"Metropolitana", monto:"", titulo:"Plataforma ficticia de telemonitoreo de adherencia terapéutica", estado:"No activado" }
+];
+const WL_NOTES = { "FONIS 2025": "Nota ficticia sobre la lista de espera." };
+const REQS = [ { conc:"IDeA I+D 2025", bases:"Bases ficticias", proyectos:["FX25I01"], items:[["Garantía","Fiel cumplimiento"],["Informe","Semestral"]] } ];
+let P = P_BASE;
+function filaLE(c,w){ return c==="FONIS 2025"?`<td class="num">${w.estado==="No activado"?w.pos-5:"—"}</td>`:""; }
+</script></body></html>

@@ -1,304 +1,520 @@
-/* Aplicación de seguimiento. Depende de globalThis.Reglas (src/reglas.js). */
+/* Interfaz de la herramienta consolidada. Depende de globalThis.Reglas y globalThis.Store. */
 (function () {
 'use strict';
-const R = Reglas;
-const SRC = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-const leerPublicado = () => JSON.parse(document.getElementById('state').textContent);
-let S = leerPublicado();
-let BASE = R.huella(S);
-const { ESTADOS, ROLES, TIPOS, ALLT, AEST, LIM } = R;
-const ECOL = { 'Adjudicado': 'var(--acc)', 'Lista de espera': 'var(--le)', 'No adjudicado': 'var(--na)', 'En evaluación': 'var(--ev)', 'No enviada': 'var(--ne)' };
-const ETXT = { 'Adjudicado': '#fff', 'Lista de espera': 'var(--bg)', 'No adjudicado': '#fff', 'En evaluación': 'var(--ink)', 'No enviada': 'var(--ink)' };
-const ACOL = { 'Pendiente': 'var(--acc)', 'En curso': 'var(--le)', 'Completada': 'var(--na)' };
-const TABS = [['resumen', 'Resumen'], ['postulaciones', 'Postulaciones'], ['acciones', 'Acciones de seguimiento'], ['convocatorias', 'Convocatorias']];
-const KEY = 'seguimientoID:v2:' + location.pathname;
-const F = { conv: new Set(), estado: new Set(), rol: new Set(), q: '' };
-const AF = { tipo: '', estado: '', q: '' };
-let tab = 'resumen', dirty = false, conflict = false, art = null, dl = null, lastFocus = null;
-
-const $ = id => document.getElementById(id);
+const R = Reglas, ST = Store;
+const $ = (s, r = document) => r.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const clp = n => n === '' || n == null || isNaN(+n) ? '—' : '$' + Math.round(+n).toLocaleString('es-CL');
+const money = n => (n === '' || n == null || isNaN(+n)) ? 'Sin dato' : '$' + Math.round(+n).toLocaleString('es-CL');
 const mm = n => '$' + (n / 1e6).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' M';
-const nota = n => n === '' || n == null ? '—' : (+n).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fd = d => { if (!d) return '—'; const [y, m, dd] = d.split('-'); return dd + '-' + m + '-' + y; };
-const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-const conv = id => S.conv.find(c => c.id === id) || { nombre: '—' };
-const proy = id => S.proy.find(p => p.id === id);
-const tag = (t, bg, fg) => `<span class="tag" style="background:${bg};color:${fg || '#fff'}">${esc(t)}</span>`;
-const etag = e => tag(e, ECOL[e] || 'var(--n2)', ETXT[e]);
-const pos = p => Number.isInteger(+p.posLE) && +p.posLE > 0 ? +p.posLE : Infinity;
-function today() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function toast(t, ms) { const e = document.createElement('div'); e.className = 'toast'; e.setAttribute('role', 'status'); e.textContent = t; document.body.appendChild(e); setTimeout(() => e.remove(), ms || 3200); }
+const num2 = n => (n === '' || n == null) ? '—' : (+n).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtD = s => { if (!s) return '—'; const [y, m, d] = String(s).slice(0, 10).split('-'); return d && m && y ? `${d}-${m}-${y}` : esc(s); };
+const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const mesLargo = s => { if (!s) return 'Sin mes'; const [y, m] = s.split('-').map(Number); const t = new Date(y, m - 1, 1).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+function toast(msg, ms) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms || 3200); }
 
-/* ---------- Persistencia local (borrador ligado a la versión publicada) ---------- */
-const ls = {
-  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
-  del(k) { try { localStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ } }
-};
-function mark() { dirty = true; S.upd = today(); ls.set(KEY, { base: BASE, estado: S }); status(); }
-function status() {
-  const st = $('st');
-  if (conflict) st.innerHTML = '<strong class="warn">Conflicto de versiones</strong><br>exporta tus cambios en JSON y recarga';
-  else st.innerHTML = dirty ? '<strong class="warn">Cambios sin guardar</strong><br>se conservan en este navegador' : 'Actualizado<br><strong>' + fd(S.upd) + '</strong>';
-  $('bSave').disabled = !dirty || !art || conflict;
-  $('bSave').title = art ? '' : 'Guardar solo está disponible dentro del entorno de artefactos de Claude; fuera de él usa Exportar JSON';
-  $('bDesc').hidden = !dirty;
-  $('bDraft').hidden = !ls.get(KEY + ':obsoleto');
-}
+/* ---------- Acceso a datos ---------- */
+const L = c => ST.list(c);
+const proy = id => ST.get('proyectos', id);
+const conv = id => ST.get('convocatorias', id) || { nombre: '—', instrumento: 'Otros' };
+const lab = id => id === R.CARTERA ? 'Cartera' : (proy(id) ? (proy(id).codigo || 'Sin código') : id);
+const inst = p => R.INSTRUMENTOS[conv(p.conv).instrumento] || R.INSTRUMENTOS.Otros;
+const chip = (t, k) => `<span class="chip ${k || ''}">${esc(t)}</span>`;
+const ECHIP = { 'Adjudicado': 'danger', 'Lista de espera': 'info', 'No adjudicado': 'neutral', 'No enviada': 'ne', 'En evaluación': 'warn', 'En preparación': 'warn' };
+const estadoChip = p => chip(p.estado, ECHIP[p.estado]);
+function sitChip(p) { const s = R.situacion(p, hoy()); return s ? chip(s.t, s.k === 'asociada' ? 'neutral' : s.k) : ''; }
+const abiertasDe = id => L('tareas').filter(t => t.proyecto === id && t.estado !== 'Completada').length;
 
-/* ---------- Filtros y navegación ---------- */
-function filtered() {
-  const q = F.q.toLowerCase();
-  return S.proy.filter(p => (!F.conv.size || F.conv.has(p.conv)) && (!F.estado.size || F.estado.has(p.estado)) && (!F.rol.size || F.rol.has(p.rol)) &&
-    (!q || [p.folio, p.ir, p.titulo, p.entidades, p.revisora].join(' ').toLowerCase().includes(q)));
-}
-const validTab = t => TABS.some(([k]) => k === t);
-function setTab(t) { tab = validTab(t) ? t : 'resumen'; try { history.replaceState(null, '', '#' + tab); } catch (e) { /* iframe sin historial */ } render(); }
-function nav() { $('nav').innerHTML = TABS.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-controls="app" aria-selected="${tab === k}" data-tab="${k}">${l}</button>`).join(''); $('app').setAttribute('aria-labelledby', 'tab-' + tab); }
-function side() {
-  const base = S.proy;
-  const grp = (key, label, vals, get) => {
-    const set = F[key];
-    return `<section><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><span class="h2" style="margin:0">${label}</span>${set.size ? `<button class="fi" style="width:auto;padding:0;color:var(--acc)" data-clr="${key}">Quitar</button>` : ''}</div>` +
-      vals.map(v => `<button class="fi" aria-pressed="${set.has(v.k)}" data-f="${key}" data-v="${esc(v.k)}"><span>${esc(v.l)}</span><span>${base.filter(p => get(p) === v.k).length}</span></button>`).join('') + '</section>';
-  };
-  return `<aside aria-label="Filtros"><section><label class="lbl" for="q">Búsqueda</label><input class="input" id="q" type="search" maxlength="${LIM.corto}" placeholder="Folio, investigador/a, título" value="${esc(F.q)}" style="margin-top:6px"></section>` +
-    grp('conv', 'Convocatoria', S.conv.map(c => ({ k: c.id, l: c.nombre })), p => p.conv) + grp('estado', 'Estado', ESTADOS.map(e => ({ k: e, l: e })), p => p.estado) + grp('rol', 'Rol UNAB', ROLES.map(e => ({ k: e, l: e })), p => p.rol) + '</aside>';
-}
-const fila = (p, cells) => `<tr class="ck" tabindex="0" data-p="${esc(p.id)}" aria-label="Abrir ficha de ${esc(p.ir)}">${cells}</tr>`;
+/* ---------- Navegación ---------- */
+const VISTAS = [
+  ['resumen', 'Resumen'], ['postulaciones', 'Postulaciones'], ['listas-espera', 'Listas de espera'], ['cartera', 'Cartera en ejecución'],
+  ['obligaciones', 'Obligaciones, alertas y riesgos'], ['tareas', 'Tareas y compromisos'], ['bitacora', 'Bitácora'],
+  ['sesiones', 'Sesiones DGI–DITT'], ['convocatorias', 'Convocatorias y requisitos'], ['datos', 'Datos e historial']];
+const UI = { q: '', conv: 'todas', estado: 'todos', rol: 'todos', cq: '', crol: 'Beneficiaria principal', cfase: 'todas', oProy: 'todos', oEst: 'todos', oHoriz: 'todos', tTipo: 'todos', tEst: 'abiertas', tq: '', bProy: 'todos' };
+const vistaActual = () => { const h = location.hash.slice(1); return VISTAS.some(([k]) => k === h) ? h : 'resumen'; };
+const editable = () => ST.mode !== 'conectando' && ST.cargado && ST.puedeEscribir;
+const btn = (txt, attrs, cls) => editable() ? `<button type="button" class="btn ${cls || ''}" ${attrs}>${txt}</button>` : '';
 
 /* ---------- Vistas ---------- */
-function kpis(L) {
-  const ids = new Set(L.map(p => p.id)); const acc = S.acc.filter(a => ids.has(a.proy)); const c = e => L.filter(p => p.estado === e).length;
-  const E = R.enviadas(L); const tasa = R.tasaAdjudicacion(L); const mejor = R.mejorPosicionLE(L);
-  const m = L.filter(p => p.estado === 'Adjudicado').reduce((s, p) => s + (+p.monto || 0), 0);
-  const abiertas = acc.filter(a => a.estado !== 'Completada');
-  const K = [
-    ['Postulaciones enviadas', E.length, (L.length - E.length) + ' registradas que no se enviaron'],
-    ['Adjudicados', c('Adjudicado'), tasa === null ? 'sin postulaciones enviadas' : Math.round(tasa * 100) + '% sobre enviadas'],
-    ['Lista de espera', c('Lista de espera'), 'mejor posición: ' + (mejor ?? '—')],
-    ['No adjudicados', c('No adjudicado'), c('En evaluación') + ' en evaluación'],
-    ['Monto adjudicado', mm(m), 'subsidio adjudicado por la agencia'],
-    ['Acciones abiertas', abiertas.length, abiertas.filter(a => !a.resp).length + ' sin responsable']
-  ];
-  return '<div class="kpis">' + K.map(k => `<div class="kpi"><span class="lbl">${esc(k[0])}</span><b>${esc(k[1])}</b><small>${esc(k[2])}</small></div>`).join('') + '</div>';
-}
-function calidad(L) {
-  const ids = new Set(L.map(p => p.id));
-  const { avisos } = R.validarEstado(S);
-  const A = avisos.filter(a => a.proy === null || ids.has(a.proy));
-  if (!A.length) return '<div class="sec"><h2 class="h2">Calidad de datos</h2><div class="sub">Sin inconsistencias detectadas en la selección.</div></div>';
-  return `<div class="sec"><h2 class="h2">Calidad de datos · ${A.length} avisos</h2><ul class="dq">${A.map(a => { const p = a.proy && proy(a.proy); return `<li><span>${p ? `<button data-p="${esc(p.id)}">${esc(p.ir || p.id)}</button><div class="sub">${esc(p.folio || 'sin folio')}</div>` : '<span class="sub">General</span>'}</span><span>${esc(a.msg)}</span></li>`; }).join('')}</ul><p class="sub" style="margin:10px 0 0">Reglas en src/reglas.js. Los avisos no bloquean la edición.</p></div>`;
-}
-function resumen() {
-  const L = filtered(); let h = kpis(L);
-  h += '<div class="sec"><h2 class="h2">Resultado por convocatoria</h2>' + (S.conv.filter(c => !F.conv.size || F.conv.has(c.id)).map(c => {
-    const P = L.filter(p => p.conv === c.id); const n = P.length || 1;
-    return `<div style="margin-bottom:18px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px"><strong>${esc(c.nombre)}</strong><span class="sub">${P.length} postulaciones · ${esc(c.resolucion || 'sin resolución')}</span></div><div class="sbar" role="img" aria-label="${esc(ESTADOS.map(e => e + ': ' + P.filter(p => p.estado === e).length).join(', '))}">${ESTADOS.map(e => { const k = P.filter(p => p.estado === e).length; return k ? `<div title="${esc(e)}: ${k}" style="width:${k / n * 100}%;background:${ECOL[e]}"></div>` : ''; }).join('')}</div><div class="leg">${ESTADOS.map(e => { const k = P.filter(p => p.estado === e).length; return k ? `<span><i style="background:${ECOL[e]}"></i>${esc(e)} <strong>${k}</strong></span>` : ''; }).join('')}</div></div>`;
-  }).join('') || '<div class="empty">Sin convocatorias.</div>') + '</div>';
-  const le = L.filter(p => p.estado === 'Lista de espera').sort((a, b) => pos(a) - pos(b));
-  h += '<div class="grid2"><div class="sec"><h2 class="h2">Lista de espera · posición y nota</h2>' + (le.length ? `<table class="stack"><thead><tr><th>Pos.</th><th>Investigador/a</th><th>Convocatoria</th><th class="num">Nota</th><th class="num">Dif. corte</th></tr></thead><tbody>${le.map(p => {
-    const c = conv(p.conv); const d = c.corte !== '' && c.corte != null && p.nota !== '' ? (+p.nota - +c.corte) : null;
-    return fila(p, `<td data-l="Pos." style="font-weight:800">${esc(p.posLE || '—')}</td><td data-l="Investigador/a">${esc(p.ir)}<div class="sub">${esc(p.folio)}</div></td><td data-l="Convocatoria">${esc(c.nombre)}</td><td data-l="Nota" class="num">${nota(p.nota)}</td><td data-l="Dif. corte" class="num" style="color:${d !== null && d >= -0.001 ? 'var(--acc)' : 'var(--n7)'}">${d === null ? '—' : (d >= 0 ? '+' : '') + d.toFixed(2)}</td>`);
-  }).join('')}</tbody></table><p class="sub" style="margin:10px 0 0">Diferencia respecto de la nota de corte registrada en la convocatoria.</p>` : '<div class="empty">Sin proyectos en lista de espera.</div>') + '</div>';
-  const ids = new Set(L.map(p => p.id)); const A = S.acc.filter(a => ids.has(a.proy)); const max = Math.max(1, ...ALLT.map(t => A.filter(a => a.tipo === t).length));
-  h += '<div class="sec"><h2 class="h2">Acciones de seguimiento por tipo</h2>' + ALLT.map(t => { const all = A.filter(a => a.tipo === t); if (!all.length) return ''; const pd = all.filter(a => a.estado !== 'Completada').length; return `<div class="row"><span>${esc(t)}</span><div class="t"><div style="width:${all.length / max * 100}%;background:${pd ? 'var(--acc)' : 'var(--na)'}"></div></div><span class="v">${pd}/${all.length}</span></div>`; }).join('') + '<p class="sub" style="margin:10px 0 0">Pendientes o en curso / total registradas.</p></div></div>';
-  const adj = L.filter(p => p.estado === 'Adjudicado');
-  h += '<div class="sec"><h2 class="h2">Proyectos adjudicados</h2>' + (adj.length ? `<table class="stack"><thead><tr><th>Folio</th><th>Investigador/a</th><th>Título</th><th>Ranking</th><th class="num">Nota</th><th class="num">Monto</th></tr></thead><tbody>${adj.map(p => fila(p, `<td data-l="Folio" style="white-space:nowrap">${esc(p.folio)}</td><td data-l="Investigador/a">${esc(p.ir)}</td><td data-l="Título" class="tit">${esc(p.titulo)}</td><td data-l="Ranking">${esc(p.ranking || '—')}</td><td data-l="Nota" class="num">${nota(p.nota)}</td><td data-l="Monto" class="num" style="font-weight:700">${clp(p.monto)}</td>`)).join('')}</tbody></table>` : '<div class="empty">Sin proyectos adjudicados en la selección.</div>') + '</div>';
-  return h + calidad(L);
-}
-function postulaciones() {
-  const L = filtered(); const ord = { 'Adjudicado': 0, 'Lista de espera': 1, 'En evaluación': 2, 'No adjudicado': 3, 'No enviada': 4 };
-  L.sort((a, b) => ord[a.estado] - ord[b.estado] || pos(a) - pos(b) || a.ir.localeCompare(b.ir, 'es'));
-  return `<div class="sec"><div class="bar"><span class="h2" style="margin:0">${L.length} postulaciones</span><button class="btn s" data-new="p">Agregar postulación</button></div>` + (L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Folio</th><th>Investigador/a</th><th>Título</th><th>Convocatoria</th><th>Rol UNAB</th><th>Revisora DGI</th><th>Estado</th><th class="num">Pos. LE</th><th class="num">Nota</th><th class="num">Monto</th><th>Acciones</th></tr></thead><tbody>${L.map(p => {
-    const A = S.acc.filter(a => a.proy === p.id); const pd = A.filter(a => a.estado !== 'Completada').length;
-    return fila(p, `<td data-l="Folio" style="white-space:nowrap">${esc(p.folio || '—')}</td><td data-l="Investigador/a">${esc(p.ir)}</td><td data-l="Título" class="tit">${esc(p.titulo)}</td><td data-l="Convocatoria" style="white-space:nowrap">${esc(conv(p.conv).nombre)}</td><td data-l="Rol UNAB">${esc(p.rol)}</td><td data-l="Revisora DGI">${esc(p.revisora || '')}</td><td data-l="Estado">${etag(p.estado)}</td><td data-l="Pos. LE" class="num">${esc(p.posLE || '')}</td><td data-l="Nota" class="num">${p.nota === '' ? '' : nota(p.nota)}</td><td data-l="Monto" class="num">${p.monto ? clp(p.monto) : ''}</td><td data-l="Acciones" style="white-space:nowrap">${A.length ? `<strong style="color:${pd ? 'var(--acc)' : 'var(--n7)'}">${pd}</strong> <span class="sub">de ${A.length} abiertas</span>` : '<span class="sub">—</span>'}</td>`);
-  }).join('')}</tbody></table></div>` : '<div class="empty">Ninguna postulación coincide con los filtros.</div>') + '</div>';
-}
-function acciones() {
-  const ids = new Set(filtered().map(p => p.id)); const q = AF.q.toLowerCase();
-  const A = S.acc.filter(a => ids.has(a.proy) && (!AF.tipo || a.tipo === AF.tipo) && (!AF.estado || a.estado === AF.estado) && (!q || [a.desc, a.resp, proy(a.proy)?.ir].join(' ').toLowerCase().includes(q)));
-  const o = { 'Pendiente': 0, 'En curso': 1, 'Completada': 2 }; A.sort((a, b) => o[a.estado] - o[b.estado] || (a.fecha || '9').localeCompare(b.fecha || '9'));
-  const sel = (id, opts, v, ph, lab) => `<select class="input" id="${id}" aria-label="${lab}" style="width:auto"><option value="">${ph}</option>${opts.map(x => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
-  return `<div class="sec"><div class="bar"><div style="display:flex;gap:8px;flex-wrap:wrap">${sel('afT', ALLT, AF.tipo, 'Todos los tipos', 'Filtrar por tipo')}${sel('afE', AEST, AF.estado, 'Todos los estados', 'Filtrar por estado')}<input class="input" id="afQ" type="search" aria-label="Buscar en acciones" maxlength="${LIM.corto}" placeholder="Buscar en acciones" value="${esc(AF.q)}" style="width:220px"></div><span class="sub">${A.length} acciones · los filtros laterales también aplican</span></div>` + (A.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Estado</th><th>Tipo</th><th>Acción</th><th>Proyecto</th><th>Responsable</th><th>Fecha compromiso</th><th><span class="sr">Editar</span></th></tr></thead><tbody>${A.map(a => {
-    const p = proy(a.proy) || {}; const venc = a.fecha && a.estado !== 'Completada' && a.fecha < today();
-    return `<tr><td data-l="Estado"><select class="input" aria-label="Estado de la acción" data-ae="${esc(a.id)}" style="min-height:30px;padding:3px 6px;font-size:12px;width:auto;border-left:4px solid ${ACOL[a.estado]}">${AEST.map(x => `<option${x === a.estado ? ' selected' : ''}>${x}</option>`).join('')}</select></td><td data-l="Tipo">${esc(a.tipo)}</td><td data-l="Acción" class="tit">${esc(a.desc)}</td><td data-l="Proyecto"><button class="fi" style="padding:0;text-decoration:underline;display:inline" data-p="${esc(p.id)}">${esc(p.ir || '—')}</button><div class="sub">${esc(p.folio || '')} · ${esc(p.estado || '')}</div></td><td data-l="Responsable">${a.resp ? esc(a.resp) : '<span class="warn">Sin asignar</span>'}</td><td data-l="Fecha" style="white-space:nowrap;${venc ? 'color:var(--acc);font-weight:700' : ''}">${fd(a.fecha)}${venc ? ' · vencida' : ''}</td><td><button class="btn s" data-ea="${esc(a.id)}">Editar</button></td></tr>`;
-  }).join('')}</tbody></table></div>` : '<div class="empty">No hay acciones con estos filtros.</div>') + '</div>';
-}
-function convocatorias() {
-  return `<main><div class="sec"><div class="bar"><span class="h2" style="margin:0">${S.conv.length} convocatorias registradas</span><button class="btn s" data-new="c">Agregar convocatoria</button></div><div class="ccs">${S.conv.map(c => {
-    const P = S.proy.filter(p => p.conv === c.id);
-    return `<div class="cc"><div class="lbl" style="color:var(--acc)">${esc(c.agencia || '')}</div><div style="font-size:20px;font-weight:800;margin:4px 0 10px">${esc(c.nombre)}</div><table><tbody>${[['Instrumento', c.instrumento], ['Período', c.periodo], ['Cierre postulación', fd(c.cierre)], ['Resolución de fallo', c.resolucion || 'Pendiente'], ['Adjudicados (total concurso)', c.adjTotal], ['Lista de espera (total concurso)', c.leTotal], ['Nota de corte', c.corte ? nota(c.corte) : '—'], ['Postulaciones UNAB', P.length]].map(r => `<tr><td class="sub">${r[0]}</td><td class="num" style="font-weight:600">${esc(r[1] === '' ? '—' : r[1] ?? '—')}</td></tr>`).join('')}</tbody></table>${c.nota ? `<p class="sub" style="margin:10px 0 12px">${esc(c.nota)}</p>` : ''}<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn s" data-ec="${esc(c.id)}">Editar</button><button class="btn s" data-vc="${esc(c.id)}">Ver postulaciones</button></div></div>`;
-  }).join('')}</div></div></main>`;
-}
-function render() {
-  nav();
-  if (tab === 'convocatorias') $('app').innerHTML = convocatorias();
-  else $('app').innerHTML = '<div class="wrap">' + side() + '<main>' + (tab === 'acciones' ? acciones() : tab === 'postulaciones' ? postulaciones() : resumen()) + '</main></div>';
-  status();
+function stripHTML(items) { return `<div class="strip">${items.map(([v, t]) => `<div><b>${esc(v)}</b><span>${esc(t)}</span></div>`).join('')}</div>`; }
+
+function barrasConvocatoria(P) {
+  const cs = L('convocatorias').filter(c => P.some(p => p.conv === c.id)).sort((a, b) => (b.cierre || '').localeCompare(a.cierre || ''));
+  if (!cs.length) return '<div class="empty">Sin postulaciones registradas.</div>';
+  const col = { 'Adjudicado': 'var(--primary)', 'Lista de espera': 'var(--info)', 'No adjudicado': 'var(--muted)', 'No enviada': 'var(--line)', 'En evaluación': 'var(--warn)', 'En preparación': 'var(--warn-soft)' };
+  return cs.map(c => {
+    const X = P.filter(p => p.conv === c.id); const n = X.length || 1;
+    const cuenta = e => X.filter(p => p.estado === e).length;
+    return `<div class="conv-row"><div><strong>${esc(c.nombre)}</strong><span class="muted small">${X.length} registros · ${esc(c.resolucion || 'sin resolución de fallo')}</span></div>
+      <div class="sbar" role="img" aria-label="${esc(R.ESTADOS.map(e => e + ': ' + cuenta(e)).join(', '))}">${R.ESTADOS.map(e => cuenta(e) ? `<div title="${esc(e)}: ${cuenta(e)}" style="width:${cuenta(e) / n * 100}%;background:${col[e]}"></div>` : '').join('')}</div>
+      <div class="leg2">${R.ESTADOS.map(e => cuenta(e) ? `<span><i style="background:${col[e]}"></i>${esc(e)} <strong>${cuenta(e)}</strong></span>` : '').join('')}</div></div>`;
+  }).join('');
 }
 
-/* ---------- Panel lateral (diálogo) ---------- */
-const fld = (k, l, v, type, opts, w) => `<label class="${w ? 'w' : ''}"><span class="lbl">${l}</span>${opts ? `<select class="input" name="${k}">${opts.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}"${String(val) === String(v ?? '') ? ' selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`
-  : type === 'area' ? `<textarea class="input" name="${k}" maxlength="${LIM.largo}">${esc(v)}</textarea>`
-  : `<input class="input" name="${k}" type="${type || 'text'}" value="${esc(v)}"${type === 'number' ? ' step="any" min="0"' : ` maxlength="${LIM.corto}"`}>`}</label>`;
-function drawer(html, titulo) {
-  if (!$('ov')) lastFocus = document.activeElement;
-  $('ovl').innerHTML = `<div class="ov" id="ov"><div class="dr" role="dialog" aria-modal="true" aria-label="${esc(titulo)}" tabindex="-1">${html}</div></div>`;
-  $('ovl').querySelector('.dr').focus();
+function lineaDeTiempo() {
+  const rows = L('proyectos').filter(p => R.enCartera(p) && p.rol === 'Beneficiaria principal' && p.termino && p.dur);
+  if (!rows.length) return '<div class="empty">Sin proyectos con fecha de término y duración registradas.</div>';
+  const ini = rows.map(R.inicioEstimado), fin = rows.map(R.terminoEfectivo);
+  const y0 = Math.min(...ini.map(s => +s.slice(0, 4)), new Date().getFullYear()), y1 = Math.max(...fin.map(s => +s.slice(0, 4))) + 1;
+  const t0 = Date.UTC(y0, 0, 1), span = Date.UTC(y1, 0, 1) - t0;
+  const pct = s => Math.max(0, Math.min(100, (R.parseD(s) - t0) / span * 100));
+  const years = []; for (let y = y0; y <= y1; y++) years.push(y);
+  return `<div class="tl-wrap"><div class="tl">
+    <div class="tl-axis">${years.map(y => `<span style="left:${pct(y + '-01-01')}%">${y}</span>`).join('')}</div>
+    ${rows.sort((a, b) => R.terminoEfectivo(a).localeCompare(R.terminoEfectivo(b))).map(p => {
+      const i = R.inicioEstimado(p), f = R.terminoEfectivo(p), l = pct(i), w = Math.max(0.5, pct(f) - l), cierre = f < hoy() || p.fase === 'En cierre';
+      return `<div class="tl-row"><div class="lab">${esc(p.codigo || p.id)}</div><div class="tl-track"><button class="tl-bar ${cierre ? 'cierre' : ''}" style="left:${l}%;width:${w}%;background-color:${inst(p).color}" data-action="ficha" data-id="${esc(p.id)}" aria-label="${esc(p.codigo || p.id)}: ${fmtD(i)} a ${fmtD(f)}" title="${esc(p.codigo || p.id)}: inicio estimado ${fmtD(i)}, término ${fmtD(f)}${p.nuevaTermino ? ' (nueva fecha)' : ''}"></button></div></div>`;
+    }).join('')}
+    <div style="position:absolute;top:0;bottom:0;left:var(--lab);right:0;pointer-events:none"><div class="tl-today" style="left:${pct(hoy())}%"><span>Hoy</span></div></div>
+  </div></div>
+  <div class="legend">${Object.values(R.INSTRUMENTOS).map(v => `<span><span class="swatch" style="background:${v.color}"></span>${esc(v.nombre)}</span>`).join('')}<span>Barra rayada: plazo cumplido, en cierre.</span></div>
+  <p class="note">El inicio se estima restando la duración adjudicada a la fecha oficial de término. Los proyectos sin duración o término no se grafican.</p>`;
 }
-function close() {
-  if (!$('ov')) return;
-  $('ovl').innerHTML = '';
-  if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
-  else { const t = document.querySelector('[role=tab][aria-selected=true]'); t && t.focus(); }
-  lastFocus = null;
+
+function viewResumen() {
+  const P = L('proyectos'), H = hoy();
+  if (ST.vacio()) return `<h2>Resumen</h2><div class="panel"><h3>La base está vacía</h3><p>Para comenzar, importa el archivo consolidado que genera la migración (ver README, sección «Migrar las herramientas anteriores») o agrega una convocatoria y sus postulaciones.</p><div style="display:flex;gap:10px;flex-wrap:wrap">${btn('Importar JSON', 'data-action="importar"', 'primary')}${btn('Agregar convocatoria', 'data-action="nuevo" data-col="convocatorias"')}</div>${editable() ? '' : '<p class="note">La edición se habilita cuando la base termina de cargar y tienes permiso de escritura.</p>'}</div>`;
+  const cr = R.conResultado(P), tasa = R.tasaAdjudicacion(P), mejor = R.mejorPosicionLE(P, L('convocatorias'));
+  const rep = P.filter(p => ['No adjudicado', 'Lista de espera'].includes(p.estado) && ['Sí postuló', 'No postuló'].includes(p.repostulacion));
+  const vig = P.filter(p => R.enCartera(p) && p.rol === 'Beneficiaria principal' && ['Vigente', 'Por iniciar', 'En cierre'].includes(p.fase));
+  const obl = L('obligaciones');
+  const venc = obl.filter(o => R.obligacionVencida(o, H)).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const prox = obl.filter(o => !R.obligacionVencida(o, H) && o.estado !== 'Realizado' && R.diasEntre(H, o.fecha) <= 60).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const altas = L('alertas').filter(a => a.nivel === 'Alta' && a.estado !== 'Cerrada');
+  const tar = L('tareas').filter(t => t.estado !== 'Completada');
+  const tarAtr = tar.filter(t => !t.resp || (t.fecha && t.fecha < H)).sort((a, b) => (a.fecha || '9').localeCompare(b.fecha || '9'));
+  const li = (fecha, cod, txt, sub) => `<li><span class="nowrap">${fecha}</span><span><b>${esc(cod)}</b> ${esc(txt)}<br><span class="small muted">${esc(sub)}</span></span></li>`;
+  return `<h2>Resumen</h2>
+  <p class="lede">Estado consolidado al ${fmtD(H)}: del resultado de cada postulación a la ejecución y cierre de los proyectos adjudicados.</p>
+  ${ST.demo ? '<div class="banner info">Datos de demostración. No corresponden a personas ni proyectos reales.</div>' : ''}
+  <h3>Postulación</h3>
+  ${stripHTML([[cr.length, 'Postulaciones con resultado de concurso'], [tasa === null ? '—' : Math.round(tasa * 100) + '%', 'Adjudicadas sobre postulaciones con resultado'], [P.filter(p => p.estado === 'Lista de espera').length, 'En lista de espera; mejor posición vigente: ' + (mejor ?? '—')], [rep.length ? rep.filter(p => p.repostulacion === 'Sí postuló').length + ' de ' + rep.length : '—', 'No adjudicadas o en espera que repostularon (con dato)']])}
+  <h3>Ejecución</h3>
+  ${stripHTML([[vig.length, 'Proyectos en ejecución con UNAB como beneficiaria principal'], [mm(vig.reduce((s, p) => s + (+p.monto || 0), 0)), 'Monto adjudicado de esos proyectos'], [venc.length, 'Obligaciones con plazo superado sin registrar como realizadas'], [prox.length, 'Obligaciones que vencen en los próximos 60 días']])}
+  <section class="panel"><h3>Resultado por convocatoria</h3>${barrasConvocatoria(P)}</section>
+  <section class="panel"><h3>Periodo de ejecución por proyecto</h3>${lineaDeTiempo()}</section>
+  <div class="grid2">
+    <section class="panel"><h3>Próximos 60 días</h3>${prox.length ? `<ul class="plain">${prox.slice(0, 12).map(o => li(fmtD(o.fecha), lab(o.proyecto), o.obligacion, o.responsable || 'Sin responsable')).join('')}</ul>` : '<div class="empty">Sin obligaciones en los próximos 60 días.</div>'}<p class="note"><a href="#obligaciones">Ver todas las obligaciones</a></p></section>
+    <section class="panel"><h3>Plazos superados sin cierre</h3>${venc.length ? `<ul class="plain">${venc.slice(0, 12).map(o => li(fmtD(o.fecha), lab(o.proyecto), o.obligacion, 'Estado registrado: ' + o.estado)).join('')}</ul>` : '<div class="empty">Sin plazos superados pendientes.</div>'}</section>
+    <section class="panel"><h3>Alertas de prioridad alta</h3>${altas.length ? `<ul class="plain">${altas.map(a => li(a.fecha ? fmtD(a.fecha) : 'Sin fecha', lab(a.proyecto), a.alerta, a.responsable || 'Sin responsable')).join('')}</ul>` : '<div class="empty">Sin alertas altas abiertas.</div>'}</section>
+    <section class="panel"><h3>Tareas sin responsable o atrasadas</h3>${tarAtr.length ? `<ul class="plain">${tarAtr.slice(0, 12).map(t => li(t.fecha ? fmtD(t.fecha) : 'Sin fecha', lab(t.proyecto), t.desc, (t.resp || 'Sin responsable') + ' · ' + t.tipo)).join('')}</ul>` : '<div class="empty">Todas las tareas abiertas tienen responsable y están en plazo.</div>'}<p class="note"><a href="#tareas">${tar.length} tareas abiertas en total</a></p></section>
+  </div>`;
 }
-function read(form) { const o = {}; for (const e of form.elements) if (e.name) o[e.name] = e.type === 'number' ? (e.value === '' ? '' : +e.value) : e.value.trim(); return o; }
-function openP(id) {
-  const isNew = !id;
-  const p = isNew ? { id: uid('p'), conv: S.conv[0]?.id || '', folio: '', ir: '', titulo: '', rol: 'Beneficiaria principal', revisora: '', envio: '', estado: 'En evaluación', posLE: '', nota: '', monto: '', ranking: '', entidades: '', obs: '' } : proy(id);
-  if (!p) return;
-  const A = S.acc.filter(a => a.proy === p.id);
-  drawer(`<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:16px"><div><div class="lbl" style="color:var(--acc)">${isNew ? 'Nueva postulación' : esc(conv(p.conv).nombre) + ' · ' + esc(p.folio || 'sin folio')}</div><div style="font-size:19px;font-weight:800;line-height:1.2;margin-top:4px">${esc(p.ir || 'Postulación')}</div></div><button class="btn s" data-x>Cerrar</button></div>
-<form id="fp" class="fg" novalidate>${fld('conv', 'Convocatoria', p.conv, 0, S.conv.map(c => [c.id, c.nombre]))}${fld('folio', 'Folio', p.folio)}${fld('ir', 'Investigador/a responsable', p.ir)}${fld('rol', 'Rol UNAB', p.rol, 0, ROLES)}${fld('titulo', 'Título', p.titulo, 'area', 0, 1)}${fld('entidades', 'Entidades beneficiarias', p.entidades, 0, 0, 1)}${fld('estado', 'Estado', p.estado, 0, ESTADOS)}${fld('revisora', 'Revisora DGI', p.revisora)}${fld('posLE', 'Posición lista de espera', p.posLE, 'number')}${fld('nota', 'Nota final', p.nota, 'number')}${fld('ranking', 'Ranking', p.ranking)}${fld('monto', 'Monto adjudicado ($)', p.monto, 'number')}${fld('envio', 'Fecha de envío a la agencia', p.envio, 'date')}<span></span>${fld('obs', 'Observaciones', p.obs, 'area', 0, 1)}
-<div class="w" style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap"><div style="display:flex;gap:8px"><button class="btn p" type="submit">${isNew ? 'Agregar' : 'Aplicar cambios'}</button><button class="btn" type="button" data-x>Cancelar</button></div>${isNew ? '' : `<button class="btn" type="button" data-delp="${esc(p.id)}" style="color:var(--acc)">Eliminar postulación</button>`}</div></form>
-${isNew ? '' : `<div style="margin-top:28px;border-top:2px solid var(--div);padding-top:16px"><div class="bar"><span class="h2" style="margin:0">Acciones de seguimiento</span><button class="btn s" data-na="${esc(p.id)}">Agregar acción</button></div><p class="sub" style="margin:-6px 0 12px">Sugeridas para este estado: ${esc((TIPOS[p.estado] || []).join(' · '))}</p>${A.length ? A.map(a => `<div class="ac"><div><strong>${esc(a.tipo)}</strong> ${tag(a.estado, ACOL[a.estado])}<div style="margin-top:3px">${esc(a.desc)}</div><div class="sub">${esc(a.resp || 'Sin responsable')} · ${fd(a.fecha)}</div></div><button class="btn s" data-ea="${esc(a.id)}">Editar</button></div>`).join('') : '<div class="sub">Sin acciones registradas.</div>'}</div>`}`, isNew ? 'Nueva postulación' : 'Ficha de ' + (p.ir || 'postulación'));
-  $('fp').onsubmit = e => {
-    e.preventDefault(); const o = read(e.target);
-    const er = R.erroresProyecto(o); if (er.length) { toast(er[0]); return; }
-    Object.assign(p, o); if (isNew) S.proy.push(p); mark(); render(); openP(p.id); toast(isNew ? 'Postulación agregada' : 'Cambios aplicados');
+
+function filtrarPostulaciones() {
+  const q = UI.q.toLowerCase();
+  return L('proyectos').filter(p => (UI.conv === 'todas' || p.conv === UI.conv) && (UI.estado === 'todos' || p.estado === UI.estado) && (UI.rol === 'todos' || p.rol === UI.rol) &&
+    (!q || [p.codigo, p.titulo, p.responsable, p.entidades, p.revisora].join(' ').toLowerCase().includes(q)));
+}
+const sel = (id, ui, opts, todos) => `<select id="${id}" data-ui="${ui}"><option value="${todos[0]}">${todos[1]}</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${UI[ui] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+const fila = (p, celdas) => `<tr class="click" tabindex="0" data-action="ficha" data-id="${esc(p.id)}">${celdas}</tr>`;
+
+function viewPostulaciones() {
+  const ord = { 'Adjudicado': 0, 'Lista de espera': 1, 'En evaluación': 2, 'En preparación': 3, 'No adjudicado': 4, 'No enviada': 5 };
+  const P = filtrarPostulaciones().sort((a, b) => ord[a.estado] - ord[b.estado] || (a.posLE || 999) - (b.posLE || 999) || (a.responsable || '').localeCompare(b.responsable || '', 'es'));
+  const convs = L('convocatorias').slice().sort((a, b) => (b.cierre || '').localeCompare(a.cierre || ''));
+  return `<h2>Postulaciones</h2>
+  <p class="lede">Todas las postulaciones con participación UNAB y su resultado. Al marcar una postulación como adjudicada pasa a la Cartera en ejecución, donde se registran plazos, obligaciones y bitácora del mismo registro.</p>
+  <div class="toolbar">
+    <label>Buscar<input type="search" id="q" data-ui="q" value="${esc(UI.q)}" maxlength="${R.LIM.corto}" placeholder="Código, título, responsable"></label>
+    <label>Convocatoria${sel('fConv', 'conv', convs.map(c => [c.id, c.nombre]), ['todas', 'Todas'])}</label>
+    <label>Resultado${sel('fEst', 'estado', R.ESTADOS.map(e => [e, e]), ['todos', 'Todos'])}</label>
+    <label>Rol UNAB${sel('fRol', 'rol', R.ROLES.map(e => [e, e]), ['todos', 'Todos'])}</label>
+    ${btn('Agregar postulación', 'data-action="nuevo" data-col="proyectos"', 'primary')}
+    <button type="button" class="btn" data-action="csv" data-que="postulaciones">Exportar CSV</button>
+  </div>
+  <div class="tablewrap"><table><thead><tr><th>Código</th><th>Responsable</th><th>Título</th><th>Convocatoria</th><th>Rol UNAB</th><th>Revisora</th><th>Resultado</th><th class="num">Pos. LE</th><th class="num">Nota</th><th class="num">Monto</th><th>Tareas</th></tr></thead><tbody>
+  ${P.length ? P.map(p => fila(p, `<td class="code">${esc(p.codigo || '—')}</td><td>${esc(p.responsable || '—')}</td><td class="title-cell">${esc(p.titulo)}</td><td class="nowrap">${esc(conv(p.conv).nombre)}</td><td>${esc(p.rol)}</td><td>${esc(p.revisora || '')}</td><td>${estadoChip(p)}${p.origenLE ? '<div class="small muted">Activado desde lista de espera</div>' : ''}</td><td class="num">${esc(p.posLE ?? '')}</td><td class="num">${p.nota === '' || p.nota == null ? '' : num2(p.nota)}</td><td class="num">${p.estado === 'Adjudicado' && p.monto ? money(p.monto) : ''}</td><td class="nowrap">${abiertasDe(p.id) ? `<strong>${abiertasDe(p.id)}</strong> abiertas` : '<span class="muted">—</span>'}</td>`)).join('') : '<tr><td colspan="11" class="empty">Ninguna postulación coincide con los filtros.</td></tr>'}
+  </tbody></table></div><p class="note">${P.length} registros.</p>`;
+}
+
+function leCell(id) {
+  const cs = L('bitacora').filter(b => b.proyecto === id).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, 4);
+  return `<div class="le">${cs.length ? cs.map(c => `<div class="le-item"><span class="small muted">${fmtD(c.fecha)}, ${esc(c.tipo)}${c.responsable ? '; ' + esc(c.responsable) : ''}</span><div>${esc(c.descripcion)}</div></div>`).join('') : '<span class="small muted">Sin registros de seguimiento.</span>'}
+    ${btn('Agregar registro', `data-action="nuevo" data-col="bitacora" data-proy="${esc(id)}" data-tipo="Continuidad del trabajo con el equipo"`, 'sm')}</div>`;
+}
+function viewListas() {
+  const W = L('proyectos').filter(p => p.estado === 'Lista de espera');
+  const by = {}; W.forEach(w => (by[w.conv] ||= []).push(w));
+  const repChip = v => v === 'Sí postuló' ? chip('Repostuló', 'ok') : v === 'No postuló' ? chip('No repostuló', 'warn') : v === 'No aplica' ? chip('No aplica', 'neutral') : chip('Repostulación por confirmar', 'neutral');
+  return `<h2>Listas de espera</h2>
+  <p class="lede">Postulaciones UNAB en listas de espera sin activar, con posición original y vigente, distancia a la nota de corte y seguimiento con los equipos. Al activarse, se marcan como adjudicadas y pasan a la cartera.</p>
+  ${Object.keys(by).length ? Object.entries(by).map(([cid, ws]) => { const c = conv(cid); return `<section class="group"><header><h3>${esc(c.nombre)}</h3><span class="muted small">${esc(c.resolucion || '')}${Number.isInteger(c.activadosLE) && c.activadosLE ? ` · ${c.activadosLE} posiciones ya activadas` : ''}</span></header>
+    <div class="tablewrap"><table><thead><tr><th>Código</th><th>Título</th><th class="num">Pos. original</th><th class="num">Pos. vigente</th><th class="num">Nota</th><th class="num">Dif. corte</th><th>Repostulación</th></tr></thead><tbody>
+    ${ws.sort((a, b) => (a.posLE || 999) - (b.posLE || 999)).map(w => { const d = c.corte !== '' && c.corte != null && w.nota !== '' && w.nota != null ? w.nota - c.corte : null;
+      return fila(w, `<td class="code">${esc(w.codigo || '—')}</td><td class="title-cell">${esc(w.titulo)}<div class="small muted">${esc(w.responsable || '')}${w.entidades ? ' · ' + esc(w.entidades) : ''}</div></td><td class="num">${esc(w.posLE ?? '—')}</td><td class="num"><strong>${esc(R.posVigente(w, c) ?? '—')}</strong></td><td class="num">${num2(w.nota)}</td><td class="num">${d === null ? '—' : (d >= 0 ? '+' : '−') + num2(Math.abs(d))}</td><td>${repChip(w.repostulacion)}</td>`) +
+        `<tr class="le-row"><td></td><td colspan="6"><span class="label">Seguimiento</span>${leCell(w.id)}</td></tr>`; }).join('')}
+    </tbody></table></div>${c.notaLE ? `<p class="note">${esc(c.notaLE)}</p>` : ''}</section>`; }).join('') : '<div class="panel empty">No hay postulaciones en lista de espera.</div>'}
+  <p class="note">Posición vigente = posición original menos las posiciones ya activadas registradas en la convocatoria. Diferencia respecto de la nota de corte registrada en la convocatoria.</p>`;
+}
+
+function viewCartera() {
+  const q = UI.cq.toLowerCase();
+  const P = L('proyectos').filter(p => R.enCartera(p) && (UI.crol === 'todos' || p.rol === UI.crol) && (UI.cfase === 'todas' || p.fase === UI.cfase) &&
+    (!q || [p.codigo, p.titulo, p.entidades, p.responsable].join(' ').toLowerCase().includes(q)));
+  const byInst = {}; P.forEach(p => { const k = conv(p.conv).instrumento || 'Otros'; ((byInst[k] ||= {})[p.conv] ||= []).push(p); });
+  const rest = p => { const d = R.diasEntre(hoy(), R.terminoEfectivo(p)); return d === null ? '—' : d < 0 ? '<span class="muted">Terminado</span>' : d + ' días'; };
+  const term = p => !R.terminoEfectivo(p) ? 'Por confirmar' : p.nuevaTermino ? `${fmtD(p.nuevaTermino)}<div class="small muted">Nueva fecha${p.actoTermino ? ' (' + esc(p.actoTermino) + ')' : ''}; original ${fmtD(p.termino)}</div>` : fmtD(p.termino);
+  return `<h2>Cartera en ejecución</h2>
+  <p class="lede">Proyectos adjudicados con participación UNAB, agrupados por instrumento y concurso. Cada fila abre la ficha completa del proyecto: postulación, resultado, ejecución, obligaciones, tareas y bitácora.</p>
+  <div class="toolbar">
+    <label>Buscar<input type="search" id="cq" data-ui="cq" value="${esc(UI.cq)}" maxlength="${R.LIM.corto}" placeholder="Código, título, entidad o director/a"></label>
+    <label>Rol UNAB${sel('cRol', 'crol', R.ROLES.map(e => [e, e]), ['todos', 'Todos'])}</label>
+    <label>Fase${sel('cFase', 'cfase', R.FASES.map(e => [e, e]), ['todas', 'Todas'])}</label>
+    ${btn('Agregar proyecto adjudicado', 'data-action="nuevo" data-col="proyectos" data-estado="Adjudicado"', 'primary')}
+    <button type="button" class="btn" data-action="csv" data-que="cartera">Exportar CSV</button>
+  </div>
+  ${Object.keys(R.INSTRUMENTOS).filter(k => byInst[k]).map(k => { const all = Object.values(byInst[k]).flat(); const tot = all.filter(p => p.rol === 'Beneficiaria principal').reduce((s, p) => s + (+p.monto || 0), 0);
+    return `<section class="group"><header><h3><span class="swatch" style="background:${R.INSTRUMENTOS[k].color}"></span>${esc(R.INSTRUMENTOS[k].nombre)}</h3><span class="muted small">${all.length} proyecto(s); monto UNAB principal ${money(tot)}</span></header>
+    ${Object.entries(byInst[k]).sort((a, b) => conv(b[0]).nombre.localeCompare(conv(a[0]).nombre)).map(([cid, ps]) => `<div class="concurso">${esc(conv(cid).nombre)} <span class="muted small">${esc(conv(cid).resolucion || '')}</span></div>
+    <div class="tablewrap"><table><thead><tr><th>Código</th><th>Título y entidades</th><th>Duración</th><th class="num">Monto</th><th>Situación</th><th>Término vigente</th><th>Plazo restante</th></tr></thead><tbody>
+    ${ps.map(p => fila(p, `<td class="code">${esc(p.codigo || '—')}</td><td class="title-cell">${esc(p.titulo)}<div class="small muted">${esc(p.entidades || '')}${p.responsable ? '; director/a: ' + esc(p.responsable) : ''}</div></td><td class="nowrap">${p.dur ? p.dur + ' meses' : '—'}</td><td class="num">${money(p.monto)}</td><td>${sitChip(p)}${p.origenLE ? `<div style="margin-top:4px">${chip('Activado desde lista de espera', 'info')}</div>` : ''}${p.estadoDGI ? `<div class="small muted">${esc(p.estadoDGI)}</div>` : ''}</td><td style="min-width:150px">${term(p)}</td><td class="nowrap">${rest(p)}</td>`)).join('')}
+    </tbody></table></div>`).join('')}</section>`; }).join('') || '<div class="panel empty">Ningún proyecto coincide con los filtros.</div>'}
+  <p class="note">Los proyectos con UNAB asociada no aparecen en la cuenta S&C de UNAB; su fecha de término debe confirmarse con la entidad principal.</p>`;
+}
+
+function segBtns(o) { return `<div class="seg" role="group" aria-label="Estado de la obligación">${R.OBL_EST.map(e => `<button type="button" data-action="estado-obl" data-id="${esc(o.id)}" data-v="${e}" aria-pressed="${o.estado === e}" ${editable() ? '' : 'disabled'}>${e}</button>`).join('')}</div>`; }
+function oblFlag(o) {
+  const d = R.diasEntre(hoy(), o.fecha);
+  if (o.estado === 'Realizado') return ''; if (o.estado === 'Vencido') return chip('Vencido', 'danger');
+  if (d !== null && d < 0) return chip(`Plazo superado hace ${-d} días`, 'danger');
+  if (d !== null && d <= 30) return chip(`Vence en ${d} días`, 'warn'); return '';
+}
+const editLink = (col, id) => editable() ? `<button class="linkbtn" data-action="editar" data-col="${col}" data-id="${esc(id)}">Editar</button>` : '';
+const lvl = n => n === 'Alta' || n === 'Alto' ? 'danger' : n === 'Media' || n === 'Medio' ? 'warn' : 'info';
+function viewObligaciones() {
+  let O = L('obligaciones'); const H = hoy();
+  if (UI.oProy !== 'todos') O = O.filter(o => o.proyecto === UI.oProy);
+  if (UI.oEst !== 'todos') O = O.filter(o => o.estado === UI.oEst);
+  if (UI.oHoriz === '90') O = O.filter(o => o.estado !== 'Realizado' && R.diasEntre(H, o.fecha) <= 90);
+  O = O.slice().sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+  const codes = [...new Set(L('obligaciones').map(o => o.proyecto))].sort((a, b) => lab(a).localeCompare(lab(b)));
+  const A = L('alertas').slice().sort((a, b) => ({ Alta: 0, Media: 1, Baja: 2 }[a.nivel] - { Alta: 0, Media: 1, Baja: 2 }[b.nivel]) || (a.fecha || '').localeCompare(b.fecha || ''));
+  const Ri = L('riesgos').slice().sort((a, b) => (a.estado || '').localeCompare(b.estado || ''));
+  return `<h2>Obligaciones, alertas y riesgos</h2>
+  <p class="lede">Obligaciones derivadas de bases y convenios, alertas vigentes y riesgos de la cartera. El estado de cada obligación se actualiza con los botones de la columna Estado.</p>
+  ${stripHTML(R.OBL_EST.map(e => [L('obligaciones').filter(o => o.estado === e).length, e]))}
+  <h3>Obligaciones</h3>
+  <div class="toolbar">
+    <label>Proyecto${sel('oProy', 'oProy', codes.map(c => [c, lab(c)]), ['todos', 'Todos'])}</label>
+    <label>Estado${sel('oEst', 'oEst', R.OBL_EST.map(e => [e, e]), ['todos', 'Todos'])}</label>
+    <label>Horizonte${sel('oHoriz', 'oHoriz', [['90', 'Pendientes hasta 90 días']], ['todos', 'Todas las fechas'])}</label>
+    ${btn('Agregar obligación', 'data-action="nuevo" data-col="obligaciones"', 'primary')}
+  </div>
+  <div class="tablewrap"><table><thead><tr><th>Fecha límite</th><th>Proyecto</th><th>Obligación</th><th>Responsable</th><th>Estado</th><th></th></tr></thead><tbody>
+  ${O.length ? O.map(o => `<tr><td class="nowrap">${fmtD(o.fecha)}<div>${oblFlag(o)}</div></td><td class="code">${esc(lab(o.proyecto))}</td><td style="min-width:240px">${esc(o.obligacion)}${o.fuente ? `<div class="small muted">${esc(o.fuente)}</div>` : ''}</td><td>${esc(o.responsable || '—')}</td><td>${segBtns(o)}</td><td>${editLink('obligaciones', o.id)}</td></tr>`).join('') : '<tr><td colspan="6" class="empty">Sin obligaciones para los filtros seleccionados.</td></tr>'}
+  </tbody></table></div>
+  <h3>Alertas</h3><div class="toolbar">${btn('Agregar alerta', 'data-action="nuevo" data-col="alertas"', 'primary')}</div>
+  <div class="tablewrap"><table><thead><tr><th>Prioridad</th><th>Proyecto</th><th>Alerta</th><th>Responsable</th><th>Revisión</th><th>Estado</th><th></th></tr></thead><tbody>
+  ${A.length ? A.map(a => `<tr><td>${chip(a.nivel, lvl(a.nivel))}</td><td class="code">${esc(lab(a.proyecto))}</td><td style="min-width:240px">${esc(a.alerta)}</td><td>${esc(a.responsable || '—')}</td><td class="nowrap">${fmtD(a.fecha)}</td><td>${esc(a.estado)}</td><td>${editLink('alertas', a.id)}</td></tr>`).join('') : '<tr><td colspan="7" class="empty">Sin alertas registradas.</td></tr>'}
+  </tbody></table></div>
+  <h3>Riesgos</h3><div class="toolbar">${btn('Agregar riesgo', 'data-action="nuevo" data-col="riesgos"', 'primary')}</div>
+  <div class="tablewrap"><table><thead><tr><th>Riesgo</th><th>Alcance</th><th>Probabilidad</th><th>Impacto</th><th>Mitigación</th><th>Responsable</th><th>Revisión</th><th>Estado</th><th></th></tr></thead><tbody>
+  ${Ri.length ? Ri.map(r => `<tr><td style="min-width:220px">${esc(r.riesgo)}</td><td class="code">${esc(lab(r.proyecto))}</td><td>${chip(r.probabilidad, lvl(r.probabilidad))}</td><td>${chip(r.impacto, lvl(r.impacto))}</td><td style="min-width:200px">${esc(r.mitigacion || '')}</td><td>${esc(r.responsable || '—')}</td><td class="nowrap">${fmtD(r.fecha)}</td><td>${esc(r.estado)}</td><td>${editLink('riesgos', r.id)}</td></tr>`).join('') : '<tr><td colspan="9" class="empty">Sin riesgos registrados.</td></tr>'}
+  </tbody></table></div>`;
+}
+
+function tablaTareas(T, vacio) {
+  const H = hoy();
+  return `<div class="tablewrap"><table><thead><tr><th>Estado</th><th>Tipo</th><th>Tarea</th><th>Proyecto</th><th>Unidad y responsable</th><th>Fecha</th><th></th></tr></thead><tbody>
+  ${T.length ? T.map(t => { const venc = t.fecha && t.estado !== 'Completada' && t.fecha < H;
+    return `<tr><td><select aria-label="Estado de la tarea" data-action-change="estado-tarea" data-id="${esc(t.id)}" ${editable() ? '' : 'disabled'}>${R.TAREA_EST.map(e => `<option ${e === t.estado ? 'selected' : ''}>${e}</option>`).join('')}</select></td><td>${esc(t.tipo)}${t.sesion && ST.get('sesiones', t.sesion) ? `<div class="small muted">Sesión ${esc(mesLargo(ST.get('sesiones', t.sesion).mes))}</div>` : ''}</td><td style="min-width:240px;white-space:pre-wrap">${esc(t.desc)}</td><td>${t.proyecto === R.CARTERA ? 'Cartera' : `<button class="linkbtn" data-action="ficha" data-id="${esc(t.proyecto)}">${esc(lab(t.proyecto))}</button><div class="small muted">${esc(proy(t.proyecto) ? proy(t.proyecto).estado : '')}</div>`}</td><td>${esc(t.unidad || '')}<div class="${t.resp ? 'small muted' : 'small'}" style="${t.resp ? '' : 'color:var(--primary-deep);font-weight:700'}">${esc(t.resp || 'Sin responsable')}</div></td><td class="nowrap" style="${venc ? 'color:var(--primary-deep);font-weight:700' : ''}">${fmtD(t.fecha)}${venc ? ' · atrasada' : ''}</td><td>${editLink('tareas', t.id)}</td></tr>`; }).join('') : `<tr><td colspan="7" class="empty">${vacio || 'Sin tareas para los filtros seleccionados.'}</td></tr>`}
+  </tbody></table></div>`;
+}
+function viewTareas() {
+  const q = UI.tq.toLowerCase(); const o = { 'Pendiente': 0, 'En curso': 1, 'Completada': 2 };
+  const T = L('tareas').filter(t => (UI.tTipo === 'todos' || t.tipo === UI.tTipo) && (UI.tEst === 'todos' || (UI.tEst === 'abiertas' ? t.estado !== 'Completada' : t.estado === UI.tEst)) &&
+    (!q || [t.desc, t.resp, lab(t.proyecto)].join(' ').toLowerCase().includes(q))).sort((a, b) => o[a.estado] - o[b.estado] || (a.fecha || '9').localeCompare(b.fecha || '9'));
+  return `<h2>Tareas y compromisos</h2>
+  <p class="lede">Acciones de seguimiento derivadas de los resultados (formalización, acompañamiento, reformulación) y compromisos acordados en las sesiones DGI–DITT, en una sola lista.</p>
+  <div class="toolbar">
+    <label>Buscar<input type="search" id="tq" data-ui="tq" value="${esc(UI.tq)}" maxlength="${R.LIM.corto}" placeholder="Tarea, responsable o proyecto"></label>
+    <label>Tipo${sel('tTipo', 'tTipo', R.TAREA_TIPOS.map(e => [e, e]), ['todos', 'Todos'])}</label>
+    <label>Estado${sel('tEst', 'tEst', [['abiertas', 'Abiertas']].concat(R.TAREA_EST.map(e => [e, e])), ['todos', 'Todos'])}</label>
+    ${btn('Agregar tarea', 'data-action="nuevo" data-col="tareas"', 'primary')}
+  </div>${tablaTareas(T)}<p class="note">${T.length} tareas.</p>`;
+}
+
+function viewBitacora() {
+  let B = L('bitacora'); if (UI.bProy !== 'todos') B = B.filter(b => b.proyecto === UI.bProy);
+  B = B.slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+  const ps = L('proyectos').slice().sort((a, b) => (a.codigo || a.id).localeCompare(b.codigo || b.id));
+  const ec = e => e === 'Resuelto' ? 'ok' : e === 'En trámite ANID' ? 'info' : 'warn';
+  return `<h2>Bitácora de proyectos</h2>
+  <p class="lede">Registro de gestiones por proyecto: prórrogas, transferencias, modificaciones, informes, rendiciones y seguimiento de listas de espera.</p>
+  <div class="toolbar"><label>Proyecto${sel('bProy', 'bProy', ps.map(p => [p.id, (p.codigo || 'Sin código') + ' · ' + p.titulo.slice(0, 50)]), ['todos', 'Todos'])}</label>
+  ${btn('Agregar registro', `data-action="nuevo" data-col="bitacora" ${UI.bProy !== 'todos' ? `data-proy="${esc(UI.bProy)}"` : ''}`, 'primary')}</div>
+  <div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Proyecto</th><th>Tipo</th><th>Comentario</th><th>Estado</th><th>Responsable</th><th></th></tr></thead><tbody>
+  ${B.length ? B.map(b => `<tr><td class="nowrap">${fmtD(b.fecha)}</td><td class="code">${esc(lab(b.proyecto))}</td><td>${esc(b.tipo)}</td><td style="min-width:260px;white-space:pre-wrap">${esc(b.descripcion)}${b.autorId ? `<div class="small muted">Registrado por <span data-uid="${esc(b.autorId)}">…</span></div>` : ''}</td><td>${chip(b.estado, ec(b.estado))}</td><td>${esc(b.responsable || '')}</td><td>${editLink('bitacora', b.id)}</td></tr>`).join('') : '<tr><td colspan="7" class="empty">Sin registros.</td></tr>'}
+  </tbody></table></div>`;
+}
+
+function viewSesiones() {
+  const S = L('sesiones').slice().sort((a, b) => (b.mes || '').localeCompare(a.mes || ''));
+  return `<h2>Sesiones de coordinación DGI–DITT</h2>
+  <p class="lede">Reuniones mensuales de coordinación con sus temas y compromisos. Los compromisos se registran como tareas y aparecen también en «Tareas y compromisos».</p>
+  <div class="toolbar">${btn('Registrar sesión', 'data-action="nuevo" data-col="sesiones"', 'primary')}</div>
+  ${S.length ? S.map(s => { const T = L('tareas').filter(t => t.sesion === s.id); return `<article class="session">
+    <header><h3>${esc(mesLargo(s.mes))}</h3><span class="muted small">${s.fecha ? 'Reunión del ' + fmtD(s.fecha) : 'Fecha por definir'}</span>
+    <span style="margin-left:auto;display:flex;gap:8px">${btn('Editar sesión', `data-action="editar" data-col="sesiones" data-id="${esc(s.id)}"`, 'sm')}${btn('Agregar compromiso', `data-action="nuevo" data-col="tareas" data-sesion="${esc(s.id)}" data-tipo="Compromiso de sesión" data-proy="${R.CARTERA}"`, 'sm primary')}</span></header>
+    <div class="cols"><div><span class="label">Participantes</span><p>${esc(s.participantes || '—')}</p></div><div><span class="label">Temas revisados</span><p>${esc(s.temas || '—')}</p></div></div>
+    <div style="margin-bottom:12px"><span class="label">Comentarios</span><p style="margin:2px 0 0;white-space:pre-wrap">${esc(s.comentarios || '—')}</p></div>
+    ${tablaTareas(T)}</article>`; }).join('') : '<div class="panel empty">Aún no hay sesiones registradas.</div>'}`;
+}
+
+function viewConvocatorias() {
+  const C = L('convocatorias').slice().sort((a, b) => (b.cierre || '').localeCompare(a.cierre || ''));
+  const reqs = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => { const i = x.indexOf(':'); return i > 0 ? [x.slice(0, i), x.slice(i + 1).trim()] : ['', x]; });
+  return `<h2>Convocatorias y requisitos</h2>
+  <p class="lede">Concursos con participación UNAB, sus resultados agregados y las obligaciones de bases y convenios que rigen la ejecución.</p>
+  <div class="toolbar">${btn('Agregar convocatoria', 'data-action="nuevo" data-col="convocatorias"', 'primary')}</div>
+  ${C.map(c => { const P = L('proyectos').filter(p => p.conv === c.id); const rq = reqs(c.requisitos);
+    return `<section class="panel"><div class="label" style="color:var(--primary)">${esc((R.INSTRUMENTOS[c.instrumento] || R.INSTRUMENTOS.Otros).nombre)}${c.agencia ? ' · ' + esc(c.agencia) : ''}</div>
+    <h3 style="margin:4px 0 12px;font-size:18px;letter-spacing:0;text-transform:none">${esc(c.nombre)}</h3>
+    <dl class="req"><dt>Cierre de postulación</dt><dd>${fmtD(c.cierre)}</dd><dt>Resolución de fallo</dt><dd>${esc(c.resolucion || 'Pendiente')}</dd>
+    <dt>Registros UNAB</dt><dd>${P.length} (${P.filter(p => p.estado === 'Adjudicado').length} adjudicados, ${P.filter(p => p.estado === 'Lista de espera').length} en lista de espera)</dd>
+    ${c.adjTotal !== '' && c.adjTotal != null ? `<dt>Totales del concurso</dt><dd>${esc(c.adjTotal)} adjudicados${c.leTotal !== '' && c.leTotal != null ? '; ' + esc(c.leTotal) + ' en lista de espera' : ''}${c.corte ? '; nota de corte ' + num2(c.corte) : ''}</dd>` : ''}
+    ${c.bases ? `<dt>Bases y actos</dt><dd>${esc(c.bases)}</dd>` : ''}
+    ${rq.map(([k, v]) => `<dt>${esc(k || 'Requisito')}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    ${c.nota ? `<p class="note">${esc(c.nota)}</p>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${btn('Editar', `data-action="editar" data-col="convocatorias" data-id="${esc(c.id)}"`, 'sm')}<button class="btn sm" data-action="ver-conv" data-id="${esc(c.id)}">Ver postulaciones</button></div></section>`; }).join('') || '<div class="panel empty">Sin convocatorias registradas.</div>'}
+  <section class="panel"><h3>Normas comunes a los instrumentos ANID</h3>
+  <dl class="req"><dt>Rendición de cuentas</dt><dd>Res. N° 30/2015 de la Contraloría General de la República, instructivo de rendición de cuentas de ANID y sistema de rendición electrónica.</dd>
+  <dt>Situaciones pendientes</dt><dd>Informes finales, rendiciones y reintegros pendientes de proyectos anteriores impiden firmar nuevos convenios.</dd>
+  <dt>Seguimiento</dt><dd>Plataforma de Seguimiento y Control de ANID; programación acordada con el ejecutivo o ejecutiva del proyecto.</dd></dl></section>`;
+}
+
+function viewDatos() {
+  const { avisos } = R.validarConjunto(Object.fromEntries(R.COLS.map(c => [c, L(c)])), hoy());
+  const H = L('historial').slice().sort((a, b) => (b.t || '').localeCompare(a.t || '')).slice(0, 80);
+  return `<h2>Datos e historial</h2>
+  <p class="lede">Calidad de los datos, respaldo e importación, y registro de cambios con autoría.</p>
+  <section class="panel"><h3>Calidad de datos · ${avisos.length} avisos</h3>
+  ${avisos.length ? `<ul class="dq">${avisos.map(a => `<li><span>${a.proy ? `<button class="linkbtn" data-action="ficha" data-id="${esc(a.proy)}">${esc(lab(a.proy))}</button>` : '<span class="muted">General</span>'}</span><span>${esc(a.msg)}</span></li>`).join('')}</ul>` : '<div class="empty">Sin inconsistencias detectadas.</div>'}
+  <p class="note">Los avisos no bloquean la edición. Reglas en src/reglas.js.</p></section>
+  <section class="panel"><h3>Respaldo e importación</h3>
+  <p class="small" style="margin-top:0">Exportar JSON descarga todas las colecciones. Importar agrega o reemplaza registros por su identificador y no borra los demás.</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-action="json">Exportar JSON</button><button class="btn" data-action="csv" data-que="postulaciones">CSV de postulaciones</button><button class="btn" data-action="csv" data-que="cartera">CSV de cartera</button>${btn('Importar JSON', 'data-action="importar"', 'primary')}</div></section>
+  <section class="panel"><h3>Historial de cambios</h3>
+  ${H.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha y hora</th><th>Autoría</th><th>Acción</th><th>Registro</th><th>Detalle</th></tr></thead><tbody>${H.map(h => `<tr><td class="nowrap">${esc(new Date(h.t).toLocaleString('es-CL'))}</td><td>${h.autorId ? `<span data-uid="${esc(h.autorId)}">…</span>` : '<span class="muted">Sin identificar</span>'}</td><td>${esc(h.accion)}</td><td class="code">${esc(h.col)}${h.col === 'proyectos' ? ' · ' + esc(lab(h.doc)) : ''}</td><td>${esc(h.resumen)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Sin cambios registrados.</div>'}
+  <p class="note">${ST.mode === 'compartido' ? 'La autoría se toma de la cuenta con la que cada persona abre la herramienta.' : 'En modo local no hay identificación de personas.'}</p></section>`;
+}
+
+const VIEWFN = { resumen: viewResumen, postulaciones: viewPostulaciones, 'listas-espera': viewListas, cartera: viewCartera, obligaciones: viewObligaciones, tareas: viewTareas, bitacora: viewBitacora, sesiones: viewSesiones, convocatorias: viewConvocatorias, datos: viewDatos };
+
+/* ---------- Ficha de proyecto ---------- */
+let fichaId = null;
+function pasos(p) {
+  const st = ['Postulación', 'Resultado', 'Ejecución', 'Cierre'];
+  const i = ['En preparación', 'En evaluación'].includes(p.estado) ? 0 : p.estado !== 'Adjudicado' ? 1 : ['Cerrado', 'Término anticipado'].includes(p.fase) ? 3 : 2;
+  const det = [p.envio ? 'Enviada ' + fmtD(p.envio) : esc(p.estado === 'No enviada' ? 'No enviada' : 'Sin fecha de envío'), esc(p.estado), R.enCartera(p) ? esc(p.fase || 'Sin fase') : '—', R.enCartera(p) ? 'Término ' + fmtD(R.terminoEfectivo(p)) : '—'];
+  return `<div class="steps" aria-label="Etapa del ciclo de vida">${st.map((s, k) => `<div class="${k < i ? 'done' : k === i ? 'now' : ''}" ${k === i ? 'aria-current="step"' : ''}>${s}<small>${det[k]}</small></div>`).join('')}</div>`;
+}
+function hechos(p) {
+  const c = conv(p.conv); const deriv = L('proyectos').filter(x => x.antecedente === p.id);
+  const F = [['Convocatoria', esc(c.nombre)], ['Rol UNAB', esc(p.rol)], ['Responsable', esc(p.responsable || '—')], ['Entidades', esc(p.entidades || '—')], ['Región', esc(p.region || '—')], ['Revisora DGI', esc(p.revisora || '—')],
+    ['Nota final', num2(p.nota)], ['Ranking', esc(p.ranking || '—')], ['Posición LE', p.posLE != null && p.posLE !== '' ? esc(p.posLE) + (p.estado === 'Lista de espera' ? ' (vigente ' + esc(R.posVigente(p, c)) + ')' : '') : '—']];
+  if (R.enCartera(p)) F.push(['Resolución', esc(p.rexAdj || c.resolucion || '—')], ['Monto adjudicado', money(p.monto)], ['Duración', p.dur ? p.dur + ' meses' : '—'], ['Cuotas', esc(p.cuotas || '—')], ['Fuente', esc(p.fuente || '—')],
+    ['Inicio estimado', fmtD(R.inicioEstimado(p))], ['Término oficial', fmtD(p.termino)], ['Nueva fecha de término', p.nuevaTermino ? fmtD(p.nuevaTermino) + (p.actoTermino ? `<div class="small muted">${esc(p.actoTermino)}</div>` : '') : 'Sin modificación'],
+    ['Situación S&C', esc(p.sc || '—')], ['Informe final', esc(p.informeFinal || 'Sin dato')], ['Ejecutivo/a', esc(p.ejecutivo || '—')], ['Estado de gestión DGI', esc(p.estadoDGI || '—')]);
+  if (p.antecedente) F.push(['Repostulación de', `<button class="linkbtn" data-action="ficha" data-id="${esc(p.antecedente)}">${esc(lab(p.antecedente))} · ${esc(conv(proy(p.antecedente)?.conv).nombre)}</button>`]);
+  if (deriv.length) F.push(['Repostulada en', deriv.map(d => `<button class="linkbtn" data-action="ficha" data-id="${esc(d.id)}">${esc(lab(d.id))} · ${esc(conv(d.conv).nombre)}</button>`).join('<br>')]);
+  if (p.repostulacion) F.push(['Convocatoria siguiente', esc(p.repostulacion)]);
+  return `<p style="margin-top:0;font-weight:600">${esc(p.titulo)}</p>${pasos(p)}<div class="facts">${F.map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join('')}</div>${p.obs ? `<p class="note" style="white-space:pre-wrap">${esc(p.obs)}</p>` : ''}`;
+}
+function listasFicha(id) {
+  const p = proy(id), H = hoy();
+  const O = L('obligaciones').filter(o => o.proyecto === id).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const T = L('tareas').filter(t => t.proyecto === id);
+  const B = L('bitacora').filter(b => b.proyecto === id).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+  const A = L('alertas').filter(a => a.proyecto === id && a.estado !== 'Cerrada');
+  const Hs = L('historial').filter(h => h.col === 'proyectos' && h.doc === id).sort((a, b) => (b.t || '').localeCompare(a.t || '')).slice(0, 10);
+  return `<div style="display:flex;align-items:center;gap:12px;margin:8px 0 6px"><h4 style="margin:0">Tareas</h4>${btn('Agregar tarea', `data-action="nuevo" data-col="tareas" data-proy="${esc(id)}"`, 'sm primary')}<span class="small muted">Sugeridas: ${esc(R.tareasSugeridas(p).join(' · '))}</span></div>
+  ${tablaTareas(T, 'Sin tareas registradas para este proyecto.')}
+  ${R.enCartera(p) ? `<div style="display:flex;align-items:center;gap:12px;margin:18px 0 6px"><h4 style="margin:0">Obligaciones e hitos</h4>${btn('Agregar obligación', `data-action="nuevo" data-col="obligaciones" data-proy="${esc(id)}"`, 'sm primary')}</div>
+  <div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Obligación</th><th>Estado</th><th></th></tr></thead><tbody>${O.length ? O.map(o => `<tr><td class="nowrap">${fmtD(o.fecha)}<div>${oblFlag(o)}</div></td><td>${esc(o.obligacion)}<div class="small muted">${esc(o.responsable || 'Sin responsable')}</div></td><td>${segBtns(o)}</td><td>${editLink('obligaciones', o.id)}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">Sin obligaciones registradas.</td></tr>'}</tbody></table></div>` : ''}
+  ${A.length ? `<h4 style="margin-top:18px">Alertas abiertas</h4><ul class="plain">${A.map(a => `<li>${chip(a.nivel, lvl(a.nivel))}<span>${esc(a.alerta)}</span></li>`).join('')}</ul>` : ''}
+  <div style="display:flex;align-items:center;gap:12px;margin:18px 0 6px"><h4 style="margin:0">Bitácora</h4>${btn('Agregar registro', `data-action="nuevo" data-col="bitacora" data-proy="${esc(id)}"`, 'sm primary')}</div>
+  ${B.length ? `<ul class="plain">${B.map(b => `<li><span class="nowrap">${fmtD(b.fecha)}</span><span><b>${esc(b.tipo)}</b>, ${esc(b.estado)}<br><span style="white-space:pre-wrap">${esc(b.descripcion)}</span> ${editLink('bitacora', b.id)}</span></li>`).join('')}</ul>` : '<div class="empty">Sin registros en la bitácora.</div>'}
+  ${Hs.length ? `<h4 style="margin-top:18px">Cambios en este registro</h4><ul class="plain">${Hs.map(h => `<li><span class="nowrap small">${esc(new Date(h.t).toLocaleDateString('es-CL'))}</span><span class="small">${esc(h.accion)}: ${esc(h.resumen)}${h.autorId ? ` · <span data-uid="${esc(h.autorId)}">…</span>` : ''}</span></li>`).join('')}</ul>` : ''}`;
+}
+function openFicha(id) {
+  const p = proy(id); if (!p) return;
+  fichaId = id; const dlg = $('#pdlg');
+  if (!dlg.open) dlg._volver = document.activeElement;
+  dlg.innerHTML = `<div class="dlg-head"><h3 id="pdTitle">${esc(p.codigo || 'Sin código')}</h3><span id="pdChips"></span><button type="button" class="btn sm x" data-action="cerrar-ficha">Cerrar</button></div>
+  <div class="dlg-body"><div id="pdHechos"></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin:0 0 18px">${btn('Editar proyecto', `data-action="editar" data-col="proyectos" data-id="${esc(id)}"`, 'sm primary')}${btn('Eliminar', `data-action="eliminar" data-col="proyectos" data-id="${esc(id)}"`, 'sm danger')}</div>
+  <div id="pdListas"></div></div>`;
+  refrescarFicha();
+  if (!dlg.open) dlg.showModal();
+}
+function refrescarFicha() {
+  const dlg = $('#pdlg'); if (!dlg.open && !$('#pdHechos')) return;
+  const p = proy(fichaId); if (!p) { if (dlg.open) dlg.close(); return; }
+  $('#pdChips').innerHTML = estadoChip(p) + ' ' + sitChip(p);
+  $('#pdHechos').innerHTML = hechos(p); $('#pdListas').innerHTML = listasFicha(fichaId);
+}
+
+/* ---------- Formularios ---------- */
+function opcionesRef(c) {
+  if (c.ref === 'convocatorias') return L('convocatorias').slice().sort((a, b) => (b.cierre || '').localeCompare(a.cierre || '')).map(x => [x.id, x.nombre]);
+  if (c.ref === 'proyectos') return (c.cartera ? [[R.CARTERA, 'Cartera completa']] : []).concat(L('proyectos').slice().sort((a, b) => (a.codigo || '~').localeCompare(b.codigo || '~')).map(x => [x.id, (x.codigo || 'Sin código') + ' · ' + x.titulo.slice(0, 60)]));
+  if (c.ref === 'sesiones') return L('sesiones').map(x => [x.id, mesLargo(x.mes)]);
+  return [];
+}
+function campoHTML(c, v) {
+  const id = 'f_' + c.k, req = c.req ? 'required' : '', val = v ?? '';
+  const lbl = `${esc(c.l)}${c.req ? ' *' : ''}`;
+  if (c.t === 'enum' || c.t === 'ref' || c.t === 'bool') {
+    const opts = c.t === 'enum' ? c.opts.map(o => [o, o]) : c.t === 'bool' ? [['false', 'No'], ['true', 'Sí']] : opcionesRef(c);
+    const cur = c.t === 'bool' ? String(!!v) : String(val);
+    return `<label for="${id}">${lbl}<select id="${id}" name="${c.k}" ${req}>${c.req || c.t === 'bool' ? '' : '<option value="">Sin dato</option>'}${opts.map(([o, t]) => `<option value="${esc(o)}" ${String(o) === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  }
+  if (c.t === 'largo') return `<label for="${id}">${lbl}<textarea id="${id}" name="${c.k}" maxlength="${R.LIM.largo}" ${req}>${esc(val)}</textarea></label>`;
+  const type = { num: 'number', entero: 'number', fecha: 'date', mes: 'month' }[c.t] || 'text';
+  const extra = c.t === 'num' ? 'step="any" min="0"' : c.t === 'entero' ? 'step="1" min="0"' : `maxlength="${R.LIM.corto}"`;
+  return `<label for="${id}">${lbl}<input id="${id}" name="${c.k}" type="${type}" value="${esc(val)}" ${extra} ${req}></label>`;
+}
+function leerForm(form, campos) {
+  const fd = new FormData(form), o = {};
+  for (const c of campos) {
+    if (!fd.has(c.k)) continue;
+    const v = String(fd.get(c.k) ?? '').trim();
+    o[c.k] = c.t === 'num' ? (v === '' ? '' : Number(v)) : c.t === 'entero' ? (v === '' ? '' : Number(v)) : c.t === 'bool' ? v === 'true' : v;
+  }
+  return o;
+}
+function nuevoIdProyecto(codigo) { const c = String(codigo || '').toUpperCase().replace(/\s+/g, ''); return R.RE_ID.test(c) && !proy(c) ? c : ST.uid('p'); }
+function abrirForm(col, id, preset) {
+  const s = R.SCHEMA[col], rec = id ? ST.get(col, id) : null;
+  if (id && !rec) return;
+  const base = rec ? (rec.actualizado || '') : undefined;
+  const v = rec ? { ...rec } : { ...preset };
+  const campos = s.campos.filter(c => !c.oculto);
+  let cuerpo = '';
+  if (col === 'proyectos') {
+    const secs = [...new Set(campos.map(c => c.sec))];
+    cuerpo = secs.map(sec => `<fieldset><legend>${esc(sec)}</legend>${sec === 'Ejecución' ? '<span class="hint">Completar cuando el resultado es «Adjudicado».</span>' : ''}<div class="row2">${campos.filter(c => c.sec === sec).map(c => campoHTML(c, v[c.k])).join('')}</div></fieldset>`).join('');
+  } else cuerpo = campos.map(c => campoHTML(c, v[c.k])).join('');
+  const dlg = $('#dlg'); dlg._volver = document.activeElement;
+  dlg.innerHTML = `<form id="frm" novalidate>
+    <div class="dlg-head"><h3 id="dlgTitle">${rec ? 'Editar' : 'Agregar'} ${esc(s.titulo)}</h3><button type="button" class="btn sm x" data-action="cerrar-form">Cerrar</button></div>
+    <div class="dlg-body form">${cuerpo}<p class="note">* Campo obligatorio.</p></div>
+    <div class="dlg-foot">${rec ? `<button type="button" class="btn danger left" data-action="eliminar" data-col="${col}" data-id="${esc(id)}">Eliminar</button>` : ''}<button type="button" class="btn" data-action="cerrar-form">Cancelar</button><button type="submit" class="btn primary">Guardar</button></div></form>`;
+  $('#frm').onsubmit = async e => {
+    e.preventDefault();
+    const o = { ...(rec || {}), ...(preset && !rec ? preset : {}), ...leerForm(e.target, campos) };
+    if (col === 'proyectos' && o.estado === 'Adjudicado' && !o.fase) o.fase = 'Por iniciar';
+    const nid = id || (col === 'proyectos' ? nuevoIdProyecto(o.codigo) : ST.uid(col.slice(0, 1)));
+    const sub = e.submitter || $('#frm button[type=submit]'); sub.disabled = true;
+    const r = await ST.save(col, nid, o, base);
+    sub.disabled = false;
+    if (!r.ok) { toast(r.motivo, 6000); return; }
+    dlg.close(); toast(rec ? 'Cambios guardados' : 'Registro agregado');
+    if (col === 'proyectos' && !rec) openFicha(nid);
   };
-}
-function openA(id, proyId) {
-  const isNew = !id;
-  const a = isNew ? (() => { const p = proy(proyId); return { id: uid('a'), proy: proyId, tipo: (TIPOS[p?.estado] || ALLT)[0], desc: '', resp: '', fecha: '', estado: 'Pendiente' }; })() : S.acc.find(x => x.id === id);
-  if (!a) return; const p = proy(a.proy) || {};
-  drawer(`<div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:16px"><div><div class="lbl" style="color:var(--acc)">${isNew ? 'Nueva acción' : 'Acción de seguimiento'}</div><div style="font-size:19px;font-weight:800;margin-top:4px">${esc(p.ir || '')}</div><div class="sub">${esc(p.folio || '')} · ${esc(p.estado || '')}</div></div><button class="btn s" data-x>Cerrar</button></div>
-<form id="fa" class="fg" novalidate>${fld('tipo', 'Tipo', a.tipo, 0, ALLT)}${fld('estado', 'Estado', a.estado, 0, AEST)}${fld('desc', 'Descripción', a.desc, 'area', 0, 1)}${fld('resp', 'Responsable', a.resp)}${fld('fecha', 'Fecha compromiso', a.fecha, 'date')}
-<div class="w" style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap"><div style="display:flex;gap:8px"><button class="btn p" type="submit">${isNew ? 'Agregar' : 'Aplicar cambios'}</button><button class="btn" type="button" data-back="${esc(p.id || '')}">Volver al proyecto</button></div>${isNew ? '' : `<button class="btn" type="button" data-dela="${esc(a.id)}" style="color:var(--acc)">Eliminar acción</button>`}</div></form>`, isNew ? 'Nueva acción' : 'Acción de seguimiento');
-  $('fa').onsubmit = e => {
-    e.preventDefault(); const o = read(e.target);
-    if (!o.desc) { toast('Describe la acción'); return; }
-    Object.assign(a, o); if (isNew) S.acc.push(a); mark(); render(); openP(a.proy); toast(isNew ? 'Acción agregada' : 'Acción actualizada');
-  };
-}
-function openC(id) {
-  const isNew = !id;
-  const c = isNew ? { id: uid('c'), nombre: '', agencia: 'ANID', instrumento: '', periodo: '2026-2027', resolucion: '', cierre: '', adjTotal: '', leTotal: '', corte: '', nota: '' } : S.conv.find(x => x.id === id);
-  if (!c) return;
-  drawer(`<div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:16px"><div><div class="lbl" style="color:var(--acc)">${isNew ? 'Nueva convocatoria' : 'Convocatoria'}</div><div style="font-size:19px;font-weight:800;margin-top:4px">${esc(c.nombre || 'Sin nombre')}</div></div><button class="btn s" data-x>Cerrar</button></div>
-<form id="fc" class="fg" novalidate>${fld('nombre', 'Nombre', c.nombre)}${fld('instrumento', 'Instrumento', c.instrumento)}${fld('agencia', 'Agencia / subdirección', c.agencia, 0, 0, 1)}${fld('periodo', 'Período de seguimiento', c.periodo)}${fld('cierre', 'Cierre de postulación', c.cierre, 'date')}${fld('resolucion', 'Resolución de fallo', c.resolucion, 0, 0, 1)}${fld('adjTotal', 'Adjudicados (total concurso)', c.adjTotal, 'number')}${fld('leTotal', 'Lista de espera (total)', c.leTotal, 'number')}${fld('corte', 'Nota de corte', c.corte, 'number')}<span></span>${fld('nota', 'Notas', c.nota, 'area', 0, 1)}
-<div class="w" style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap"><div style="display:flex;gap:8px"><button class="btn p" type="submit">${isNew ? 'Agregar' : 'Aplicar cambios'}</button><button class="btn" type="button" data-x>Cancelar</button></div>${isNew || S.proy.some(p => p.conv === c.id) ? '' : `<button class="btn" type="button" data-delc="${esc(c.id)}" style="color:var(--acc)">Eliminar convocatoria</button>`}</div></form>`, isNew ? 'Nueva convocatoria' : 'Convocatoria');
-  $('fc').onsubmit = e => {
-    e.preventDefault(); const o = read(e.target);
-    if (!o.nombre) { toast('Indica el nombre'); return; }
-    if (['adjTotal', 'leTotal', 'corte'].some(k => o[k] !== '' && !(o[k] >= 0))) { toast('Los valores numéricos no pueden ser negativos'); return; }
-    Object.assign(c, o); if (isNew) S.conv.push(c); mark(); close(); render(); toast(isNew ? 'Convocatoria agregada' : 'Cambios aplicados');
-  };
+  dlg.showModal();
 }
 
 /* ---------- Exportación e importación ---------- */
-function csv() {
-  const H = ['Convocatoria', 'Folio', 'Investigador/a', 'Título', 'Rol UNAB', 'Revisora DGI', 'Estado', 'Posición LE', 'Nota', 'Ranking', 'Monto', 'Envío', 'Entidades', 'Acciones abiertas', 'Observaciones'];
-  const n = v => v === '' || v == null ? '' : String(v).replace('.', ',');
-  return '﻿' + [H.map(R.celdaCSV).join(';')].concat(filtered().map(p => [conv(p.conv).nombre, p.folio, p.ir, p.titulo, p.rol, p.revisora, p.estado, p.posLE, n(p.nota), p.ranking, p.monto, p.envio, p.entidades,
-    S.acc.filter(a => a.proy === p.id && a.estado !== 'Completada').map(a => a.tipo + ': ' + a.desc).join(' | '), p.obs].map(R.celdaCSV).join(';'))).join('\r\n');
-}
-async function descargar(name, data, type) {
-  if (dl) { try { await dl.save({ filename: name, data: new Blob([data], { type }) }); return; } catch (e) { /* se intenta otra vía */ } }
-  if (window.top === window) {
-    const u = URL.createObjectURL(new Blob([data], { type })); const a = document.createElement('a');
-    a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000); return;
-  }
+let dl = null;
+async function descargar(nombre, data, type) {
+  if (dl) { try { await dl.save({ filename: nombre, data: new Blob([data], { type }) }); return; } catch (e) { /* otra vía */ } }
+  if (window.top === window) { const u = URL.createObjectURL(new Blob([data], { type })); const a = document.createElement('a'); a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000); return; }
   try { await navigator.clipboard.writeText(data); toast('Copiado al portapapeles'); } catch (e) { toast('No fue posible exportar'); }
 }
-$('bCsv').onclick = () => descargar('seguimiento_postulaciones_' + today() + '.csv', csv(), 'text/csv');
-$('bJson').onclick = () => descargar('seguimiento_postulaciones_' + today() + '.json', JSON.stringify(S, null, 1), 'application/json');
-$('bDraft').onclick = () => { const d = ls.get(KEY + ':obsoleto'); if (d) descargar('borrador_anterior_' + today() + '.json', JSON.stringify(d.estado, null, 1), 'application/json'); };
-$('bImp').onclick = () => $('fImp').click();
-$('fImp').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  if (f.size > 2e6) { toast('El archivo supera 2 MB'); return; }
-  let o; try { o = JSON.parse(await f.text()); } catch (err) { toast('El archivo no es JSON válido'); return; }
-  const { errores } = R.validarEstado(o);
-  if (errores.length) { toast(`No se importó: ${errores.length} errores. Primero: ${errores[0]}`, 6000); return; }
-  S = o; mark(); close(); render(); toast(`Importadas ${S.proy.length} postulaciones. Revisa y guarda para publicar.`);
-};
-$('bDesc').onclick = e => {
-  const b = e.currentTarget;
-  if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Confirmar descarte'; setTimeout(() => { delete b.dataset.ok; b.textContent = 'Descartar cambios'; }, 4000); return; }
-  delete b.dataset.ok; b.textContent = 'Descartar cambios';
-  ls.del(KEY); S = leerPublicado(); dirty = false; close(); render(); toast('Se restauró la versión publicada');
-};
-$('bSave').onclick = async () => {
-  if (!art || conflict) return;
-  const { errores } = R.validarEstado(S);
-  if (errores.length) { toast(`No se guardó: ${errores[0]}`, 6000); return; }
-  $('bSave').disabled = true; $('bSave').textContent = 'Guardando…';
-  const json = JSON.stringify(S).replace(/</g, '\\u003c');
-  const html = SRC.replace(/(<script type="application\/json" id="state">)[\s\S]*?(<\/script>)/, (m, a, b) => a + '\n' + json + '\n' + b);
-  try { await art.publish(html); BASE = R.huella(S); ls.del(KEY); dirty = false; toast('Cambios guardados'); }
-  catch (err) {
-    if (err && err.code === 'conflict') { conflict = true; toast('Otra persona guardó una versión más reciente. Exporta tus cambios en JSON y recarga la página.', 8000); }
-    else toast('No fue posible guardar: ' + (err && err.code || 'error'));
-  }
-  $('bSave').textContent = 'Guardar cambios'; status();
-};
+function csv(que) {
+  const n = v => v === '' || v == null ? '' : String(v).replace('.', ',');
+  const P = que === 'cartera' ? L('proyectos').filter(R.enCartera) : filtrarPostulaciones();
+  const H = que === 'cartera'
+    ? ['Código', 'Convocatoria', 'Instrumento', 'Título', 'Rol UNAB', 'Director/a', 'Entidades', 'Monto', 'Duración', 'Fase', 'Situación S&C', 'Término oficial', 'Nueva fecha de término', 'Informe final', 'Obligaciones pendientes', 'Tareas abiertas']
+    : ['Código', 'Convocatoria', 'Título', 'Responsable', 'Rol UNAB', 'Revisora DGI', 'Resultado', 'Posición LE', 'Nota', 'Ranking', 'Monto', 'Envío', 'Repostulación', 'Tareas abiertas', 'Observaciones'];
+  const rows = P.map(p => que === 'cartera'
+    ? [p.codigo, conv(p.conv).nombre, conv(p.conv).instrumento, p.titulo, p.rol, p.responsable, p.entidades, p.monto, p.dur, p.fase, p.sc, p.termino, p.nuevaTermino, p.informeFinal, L('obligaciones').filter(o => o.proyecto === p.id && o.estado !== 'Realizado').length, abiertasDe(p.id)]
+    : [p.codigo, conv(p.conv).nombre, p.titulo, p.responsable, p.rol, p.revisora, p.estado, p.posLE, n(p.nota), p.ranking, p.monto, p.envio, p.repostulacion, abiertasDe(p.id), p.obs]);
+  return '﻿' + [H].concat(rows).map(r => r.map(R.celdaCSV).join(';')).join('\r\n');
+}
+async function importar(file) {
+  if (file.size > 5e6) { toast('El archivo supera 5 MB'); return; }
+  let D; try { D = JSON.parse(await file.text()); } catch (e) { toast('El archivo no es JSON válido'); return; }
+  const { errores, avisos } = R.validarConjunto(D, hoy());
+  const cuenta = R.COLS.map(c => `${(D[c] || []).length} ${c}`).join(', ');
+  const dlg = $('#dlg'); dlg._volver = document.activeElement;
+  dlg.innerHTML = `<div class="dlg-head"><h3 id="dlgTitle">Importar datos</h3><button type="button" class="btn sm x" data-action="cerrar-form">Cerrar</button></div>
+  <div class="dlg-body">${errores.length ? `<p><strong>No se puede importar: ${errores.length} errores.</strong></p><ul class="small">${errores.slice(0, 15).map(e => `<li>${esc(e)}</li>`).join('')}</ul>` : `<p>El archivo contiene ${esc(cuenta)}.</p><p class="small muted">${avisos.length} avisos de calidad de datos (se revisan después en «Datos e historial»). Los registros con el mismo identificador se reemplazan; los demás se conservan.</p>`}</div>
+  <div class="dlg-foot"><button type="button" class="btn" data-action="cerrar-form">Cancelar</button>${errores.length ? '' : '<button type="button" class="btn primary" id="bImpOk">Importar</button>'}</div>`;
+  dlg.showModal();
+  const ok = $('#bImpOk');
+  if (ok) ok.onclick = async () => { ok.disabled = true; ok.textContent = 'Importando…'; const r = await ST.importar(D, (i, t) => { ok.textContent = `Importando ${i} de ${t}…`; }); dlg.close(); toast(r.ok ? `${r.n} registros importados` : r.motivo, 7000); };
+}
+
+/* ---------- Render ---------- */
+function setConn() {
+  const el = $('#conn'), t = $('#connText'); el.classList.remove('shared', 'local');
+  if (ST.mode === 'compartido') {
+    el.classList.add(ST.cargado ? 'shared' : 'local');
+    t.textContent = ST.sinRespuesta ? 'La base compartida no responde; la edición está bloqueada' : !ST.cargado ? 'Cargando datos compartidos…' : ST.puedeEscribir ? 'Datos compartidos con el equipo' : 'Datos compartidos · solo lectura';
+  } else if (ST.mode === 'local') { el.classList.add('local'); t.textContent = 'Modo local: los cambios quedan solo en este navegador' + (ST.demo ? ' · demostración' : ''); }
+}
+let pend = false;
+function render() { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; renderAhora(); }); }
+function renderAhora() {
+  const v = vistaActual(), main = $('#main');
+  const ae = document.activeElement, aid = ae && ae.id && main.contains(ae) ? ae.id : null, selr = aid && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null;
+  $('#nav').innerHTML = VISTAS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ''}>${l}</a>`).join('') + '<p class="navnote">Fuentes: plataforma de Seguimiento y Control ANID, bases y resoluciones de cada concurso, registros DGI y DITT.</p>';
+  main.innerHTML = (ST.error ? `<div class="banner">${esc(ST.error)}</div>` : '') + VIEWFN[v]();
+  if (aid) { const el = document.getElementById(aid); if (el) { el.focus(); if (selr && el.setSelectionRange) try { el.setSelectionRange(selr[0], selr[1]); } catch (e) { /* tipo sin selección */ } } }
+  if ($('#pdlg').open) refrescarFicha();
+  setConn();
+  const ids = [...document.querySelectorAll('[data-uid]')].map(x => x.dataset.uid);
+  if (ids.length) ST.nombres(ids).then(m => document.querySelectorAll('[data-uid]').forEach(x => { x.textContent = m[x.dataset.uid] || 'Persona del equipo'; }));
+}
 
 /* ---------- Eventos ---------- */
-function eliminar(t, fn) { if (t.dataset.ok) fn(); else { t.dataset.ok = 1; t.textContent = 'Confirmar eliminación'; } }
-document.addEventListener('click', e => {
-  const t = e.target.closest('button,tr.ck,#ov'); if (!t || t.closest('header')) return; const d = t.dataset;
-  if (t.id === 'ov') { if (e.target === t) close(); return; }
-  if (d.tab) return setTab(d.tab);
-  if (d.f) { const s = F[d.f]; s.has(d.v) ? s.delete(d.v) : s.add(d.v); render(); const n = document.querySelector(`[data-f="${d.f}"][data-v="${CSS.escape(d.v)}"]`); n && n.focus(); return; }
-  if (d.clr) { F[d.clr].clear(); return render(); }
-  if (d.p) return openP(d.p);
-  if (d.new === 'p') return openP(); if (d.new === 'c') return openC();
-  if (d.ea) return openA(d.ea); if (d.na) return openA(null, d.na); if (d.ec) return openC(d.ec);
-  if (d.vc) { F.conv = new Set([d.vc]); return setTab('postulaciones'); }
-  if ('x' in d) return close(); if ('back' in d) return d.back ? openP(d.back) : close();
-  if (d.delp) return eliminar(t, () => { S.proy = S.proy.filter(p => p.id !== d.delp); S.acc = S.acc.filter(a => a.proy !== d.delp); mark(); close(); render(); toast('Postulación eliminada'); });
-  if (d.dela) return eliminar(t, () => { const a = S.acc.find(x => x.id === d.dela); S.acc = S.acc.filter(x => x.id !== d.dela); mark(); render(); openP(a.proy); toast('Acción eliminada'); });
-  if (d.delc) return eliminar(t, () => { S.conv = S.conv.filter(c => c.id !== d.delc); mark(); close(); render(); toast('Convocatoria eliminada'); });
-});
-document.addEventListener('input', e => {
-  const t = e.target;
-  if (t.id === 'q' || t.id === 'afQ') { if (t.id === 'q') F.q = t.value; else AF.q = t.value; const p = t.selectionStart; render(); const n = $(t.id); n.focus(); n.setSelectionRange(p, p); }
-});
-document.addEventListener('change', e => {
-  const t = e.target;
-  if (t.id === 'afT') { AF.tipo = t.value; render(); $('afT').focus(); }
-  else if (t.id === 'afE') { AF.estado = t.value; render(); $('afE').focus(); }
-  else if (t.dataset.ae) { const a = S.acc.find(x => x.id === t.dataset.ae); if (a && AEST.includes(t.value)) { a.estado = t.value; mark(); render(); } }
-});
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') return close();
-  const tr = e.target.closest && e.target.closest('tr.ck');
-  if (tr && e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openP(tr.dataset.p); return; }
-  if (e.key === 'Tab' && $('ov')) {
-    const f = [...$('ov').querySelectorAll('button,input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && !x.hidden);
-    if (!f.length) return; const first = f[0], last = f[f.length - 1];
-    if (e.shiftKey && (document.activeElement === first || document.activeElement.classList.contains('dr'))) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+function confirmar(b, fn) { if (b.dataset.ok) { delete b.dataset.ok; fn(); return; } b.dataset.ok = '1'; const t = b.textContent; b.textContent = 'Confirmar eliminación'; setTimeout(() => { if (b.dataset.ok) { delete b.dataset.ok; b.textContent = t; } }, 4000); }
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-action]'); if (!b) return; const d = b.dataset, a = d.action;
+  if (a === 'ficha') openFicha(d.id);
+  else if (a === 'cerrar-ficha') $('#pdlg').close();
+  else if (a === 'cerrar-form') $('#dlg').close();
+  else if (a === 'nuevo') {
+    const pre = {};
+    if (d.proy) pre.proyecto = d.proy; if (d.tipo) pre.tipo = d.tipo; if (d.sesion) pre.sesion = d.sesion;
+    if (['tareas', 'obligaciones', 'alertas', 'riesgos', 'bitacora'].includes(d.col)) { pre.fecha = d.col === 'tareas' || d.col === 'obligaciones' ? '' : hoy(); pre.estado = { tareas: 'Pendiente', obligaciones: 'Pendiente', alertas: 'Abierta', riesgos: 'Activo', bitacora: 'Abierto' }[d.col]; if (d.col === 'bitacora') pre.fecha = hoy(); }
+    if (d.col === 'tareas' && !pre.tipo) { const p = proy(pre.proyecto); pre.tipo = p ? R.tareasSugeridas(p)[0] : 'Otra'; }
+    if (d.col === 'tareas' && d.sesion) pre.unidad = 'DGI y DITT';
+    if (d.col === 'proyectos') { pre.estado = d.estado || 'En evaluación'; pre.rol = 'Beneficiaria principal'; pre.conv = UI.conv !== 'todas' ? UI.conv : (L('convocatorias')[0] || {}).id || ''; if (pre.estado === 'Adjudicado') pre.fase = 'Por iniciar'; }
+    if (d.col === 'convocatorias') pre.instrumento = 'FONIS';
+    if (d.col === 'sesiones') { const n = new Date(); pre.mes = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0'); pre.participantes = 'DGI; DITT'; }
+    abrirForm(d.col, null, pre);
   }
+  else if (a === 'editar') abrirForm(d.col, d.id);
+  else if (a === 'eliminar') confirmar(b, async () => { const r = await ST.remove(d.col, d.id); if (!r.ok) { toast(r.motivo, 6000); return; } if ($('#dlg').open) $('#dlg').close(); toast('Registro eliminado'); });
+  else if (a === 'estado-obl') { const r = await ST.patch('obligaciones', d.id, { estado: d.v }); toast(r.ok ? 'Estado actualizado: ' + d.v : r.motivo); }
+  else if (a === 'ver-conv') { UI.conv = d.id; location.hash = '#postulaciones'; }
+  else if (a === 'csv') descargar(`${d.que}_${hoy()}.csv`, csv(d.que), 'text/csv');
+  else if (a === 'json') descargar(`seguimiento_id_${hoy()}.json`, JSON.stringify(ST.exportar(), null, 1), 'application/json');
+  else if (a === 'importar') $('#fImp').click();
 });
-window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (validTab(h) && h !== tab) { tab = h; render(); } });
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.id === 'fImp') { const f = t.files[0]; t.value = ''; if (f) importar(f); return; }
+  if (t.dataset.actionChange === 'estado-tarea') { const r = await ST.patch('tareas', t.dataset.id, { estado: t.value }); toast(r.ok ? 'Tarea actualizada' : r.motivo); return; }
+  if (t.dataset.ui && t.tagName === 'SELECT') { UI[t.dataset.ui] = t.value; render(); }
+});
+document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.ui; if (k && e.target.tagName === 'INPUT') { UI[k] = e.target.value; render(); } });
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('tr.click')) { e.preventDefault(); openFicha(e.target.dataset.id); }
+});
+['#dlg', '#pdlg'].forEach(s => $(s).addEventListener('close', () => { const d = $(s); if (s === '#pdlg') fichaId = null; let v = d._volver;
+  // Si la vista se volvió a dibujar, el elemento original ya no existe: se busca su equivalente.
+  if (v && !document.contains(v) && v.dataset && v.dataset.id) v = document.querySelector(`[data-action="${v.dataset.action}"][data-id="${CSS.escape(v.dataset.id)}"]`);
+  if (v && document.contains(v)) v.focus(); d._volver = null; }));
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 
 /* ---------- Arranque ---------- */
-{
-  const h = (location.hash || '').slice(1); if (validTab(h)) tab = h;
-  const b = ls.get(KEY); const dec = R.decidirBorrador(S, b);
-  if (dec === 'aplicar' && R.validarEstado(b.estado).errores.length === 0) { S = b.estado; dirty = true; }
-  else if (dec === 'obsoleto') { ls.set(KEY + ':obsoleto', b); ls.del(KEY); setTimeout(() => toast('Se encontró un borrador local hecho sobre una versión anterior; no se aplicó. Puedes descargarlo desde la cabecera.', 7000), 300); }
-  else if (b) ls.del(KEY);
-}
-render();
-if (window.claude && window.claude.use) {
-  window.claude.use('artifact').then(a => { art = a; status(); }).catch(() => { /* fuera del entorno de artefactos */ });
-  window.claude.use('downloads').then(x => { dl = x; }).catch(() => { /* sin servicio de descargas */ });
-}
+let demo = null; try { demo = JSON.parse($('#demo').textContent || 'null'); } catch (e) { demo = null; }
+renderAhora();
+ST.init({ claude: window.claude, demo, onChange: render });
+if (window.claude && window.claude.use) window.claude.use('downloads').then(x => { dl = x; }).catch(() => { /* sin descargas */ });
 })();

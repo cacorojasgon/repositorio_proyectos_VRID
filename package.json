@@ -1,16 +1,20 @@
 {
-  "name": "seguimiento-postulaciones-id",
-  "version": "0.2.0",
+  "name": "seguimiento-id-unab",
+  "version": "0.3.0",
   "private": true,
-  "description": "Panel de seguimiento de postulaciones I+D con participación UNAB: resultados, lista de espera y acciones de seguimiento.",
+  "description": "Seguimiento de proyectos I+D con participación UNAB: postulación, resultado, listas de espera, ejecución, obligaciones y coordinación DGI–DITT.",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "node scripts/build.mjs data/ejemplo.json dist/index.html",
-    "validate": "node scripts/validate.mjs data/ejemplo.json",
+    "build:publicar": "node scripts/build.mjs --sin-demo dist/publicar/index.html",
+    "validate": "node scripts/validate.mjs data/ejemplo.json 2026-12-11",
+    "migrar": "node scripts/migrar.mjs",
     "test": "node --test tests/reglas.test.mjs",
     "test:e2e": "node --test tests/e2e.test.mjs",
-    "check": "npm run validate && npm test && npm run build && npm run test:e2e"
+    "check": "npm run validate && npm test && npm run build && npm run build:publicar && npm run test:e2e"
   },
   "devDependencies": {
     "playwright": "^1.49.0"

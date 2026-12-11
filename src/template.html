@@ -1,33 +1,34 @@
 <!DOCTYPE html>
 <html lang="es"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>Seguimiento postulaciones I+D</title>
+<title>Seguimiento de proyectos I+D UNAB</title>
 <style>
 /*@@CSS@@*/
 </style>
 </head>
 <body>
-<header>
- <div><div class="eb">Universidad Andrés Bello · Dirección General de Investigación</div>
- <h1>Seguimiento de postulaciones I+D 2026-2027</h1></div>
- <div class="hact"><div class="st" id="st" role="status" aria-live="polite"></div>
- <button class="btn s" id="bDraft" hidden>Descargar borrador anterior</button>
- <button class="btn s" id="bJson">Exportar JSON</button>
- <button class="btn s" id="bImp">Importar JSON</button>
- <input type="file" id="fImp" accept="application/json,.json" hidden>
- <button class="btn s" id="bDesc" hidden>Descartar cambios</button>
- <button class="btn" id="bCsv">Exportar CSV</button>
- <button class="btn p" id="bSave" disabled>Guardar cambios</button></div>
+<header class="topbar">
+  <div>
+    <div class="eb">Universidad Andrés Bello · Dirección General de Investigación y Dirección de Innovación y Transferencia Tecnológica</div>
+    <h1>Seguimiento de proyectos I+D: postulación, adjudicación y ejecución</h1>
+  </div>
+  <div class="conn" id="conn" role="status" aria-live="polite"><span class="dot"></span><span id="connText">Conectando con la base compartida…</span></div>
 </header>
-<nav id="nav" role="tablist" aria-label="Secciones"></nav>
-<div id="app" role="tabpanel"></div>
-<div id="ovl"></div>
-<script type="application/json" id="state">
-@@ESTADO@@
-</script>
+<div class="layout">
+  <nav class="side" aria-label="Secciones" id="nav"></nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+<dialog id="pdlg" class="wide" aria-labelledby="pdTitle"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="fImp" accept="application/json,.json" hidden>
+<!-- Datos de demostración: solo se usan sin base compartida y con el navegador vacío. -->
+<script type="application/json" id="demo">@@DEMO@@</script>
 <script>
 /*@@REGLAS@@*/
+/*@@STORE@@*/
 /*@@APP@@*/
-</script></body></html>
+</script>
+</body></html>

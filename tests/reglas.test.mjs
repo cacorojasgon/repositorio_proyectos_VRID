@@ -1,83 +1,158 @@
+// Pruebas de reglas de negocio y de la migración (sin navegador).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cargarReglas } from '../scripts/reglas-node.mjs';
+import { leerPostulaciones, convertirPostulaciones, leerCartera, convertirCartera, unir } from '../scripts/migracion.mjs';
 
 const R = cargarReglas();
-const base = () => JSON.parse(readFileSync(new URL('../data/ejemplo.json', import.meta.url), 'utf8'));
+// Los objetos creados dentro del contexto aislado (vm) tienen otros prototipos: se comparan como JSON.
+const J = v => JSON.parse(JSON.stringify(v));
+const ejemplo = () => JSON.parse(readFileSync('data/ejemplo.json', 'utf8'));
+const HOY = '2026-12-11';
 
-test('el conjunto de ejemplo no tiene errores estructurales', () => {
-  assert.deepEqual([...R.validarEstado(base()).errores], []);
+test('los datos de ejemplo son válidos y solo generan avisos', () => {
+  const { errores, avisos } = R.validarConjunto(ejemplo(), HOY);
+  assert.deepEqual(J(errores), []);
+  assert.ok(avisos.length >= 1);
 });
 
-test('mejor posición en lista de espera es null cuando no hay lista de espera (antes mostraba Infinity)', () => {
-  assert.equal(R.mejorPosicionLE([]), null);
-  assert.equal(R.mejorPosicionLE([{ estado: 'Adjudicado', posLE: '' }]), null);
-  assert.equal(R.mejorPosicionLE([{ estado: 'Lista de espera', posLE: '' }]), null);
-  assert.equal(R.mejorPosicionLE([{ estado: 'Lista de espera', posLE: 7 }, { estado: 'Lista de espera', posLE: 2 }]), 2);
+test('referencias rotas, ids inválidos y duplicados son errores', () => {
+  const D = ejemplo();
+  D.tareas.push({ id: 'tx', proyecto: 'NO-EXISTE', tipo: 'Otra', desc: 'x', estado: 'Pendiente' });
+  assert.match(R.validarConjunto(D, HOY).errores.join('\n'), /tareas tx: Proyecto: apunta a un registro inexistente/);
+  const D2 = ejemplo(); D2.proyectos.push({ ...D2.proyectos[0] });
+  assert.match(R.validarConjunto(D2, HOY).errores.join('\n'), /id duplicado/);
+  const D3 = ejemplo(); D3.sesiones.push({ id: 'con espacio', mes: '2026-12' });
+  assert.match(R.validarConjunto(D3, HOY).errores.join('\n'), /id inválido/);
 });
 
-test('la tasa de adjudicación excluye postulaciones no enviadas', () => {
-  const L = [{ estado: 'Adjudicado' }, { estado: 'No adjudicado' }, { estado: 'No enviada' }, { estado: 'No enviada' }];
-  assert.equal(R.tasaAdjudicacion(L), 0.5);
-  assert.equal(R.tasaAdjudicacion([{ estado: 'No enviada' }]), null);
+test('una tarea u obligación puede referirse a toda la cartera; la bitácora no', () => {
+  const D = ejemplo();
+  D.bitacora.push({ id: 'bx', proyecto: 'CARTERA', tipo: 'Otro', fecha: HOY, descripcion: 'x', estado: 'Abierto' });
+  const e = R.validarConjunto(D, HOY).errores;
+  assert.equal(e.length, 1); assert.match(e[0], /bitacora bx/);
 });
 
-test('las celdas CSV neutralizan fórmulas y escapan comillas', () => {
+test('tipos, límites y coherencia de fechas', () => {
+  const ex = () => true;
+  const base = { conv: 'c', titulo: 't', rol: 'Beneficiaria principal', estado: 'Adjudicado' };
+  assert.deepEqual(J(R.erroresRegistro('proyectos', base, ex)), []);
+  assert.match(R.erroresRegistro('proyectos', { ...base, monto: '100' }, ex)[0], /número/);
+  assert.match(R.erroresRegistro('proyectos', { ...base, dur: 2.5 }, ex)[0], /entero/);
+  assert.match(R.erroresRegistro('proyectos', { ...base, termino: '31-12-2027' }, ex)[0], /AAAA-MM-DD/);
+  assert.match(R.erroresRegistro('proyectos', { ...base, titulo: 'x'.repeat(R.LIM.largo + 1) }, ex)[0], /supera/);
+  assert.match(R.erroresRegistro('proyectos', { ...base, termino: '2027-06-30', nuevaTermino: '2027-01-01' }, ex)[0], /anterior/);
+  assert.match(R.erroresRegistro('proyectos', { ...base, id: 'A', antecedente: 'A' }, ex)[0], /sí misma/);
+});
+
+test('avisos de ciclo de vida: plazo vencido con fase Vigente y nueva fecha sin acto', () => {
+  const D = ejemplo();
+  const p = D.proyectos.find(x => x.id === 'DEMO25I01');
+  p.termino = '2026-01-31'; p.nuevaTermino = '2026-06-30';
+  const msgs = R.validarConjunto(D, HOY).avisos.filter(a => a.proy === 'DEMO25I01').map(a => a.msg);
+  assert.ok(msgs.includes('El plazo de ejecución terminó y la fase sigue «Vigente»'));
+  assert.ok(msgs.includes('Nueva fecha de término sin acto que la apruebe'));
+});
+
+test('situación de ejecución según fase, S&C y plazo', () => {
+  const p = { estado: 'Adjudicado', rol: 'Beneficiaria principal', fase: 'Vigente', termino: '2027-06-30' };
+  assert.equal(R.situacion(p, HOY).k, 'ok');
+  assert.equal(R.situacion({ ...p, termino: '2027-02-28' }, HOY).t, 'Término próximo');
+  assert.equal(R.situacion({ ...p, termino: '2026-10-31', informeFinal: 'No' }, HOY).t, 'En cierre, sin informe final');
+  assert.equal(R.situacion({ ...p, sc: 'En alerta' }, HOY).k, 'danger');
+  assert.equal(R.situacion({ ...p, rol: 'Beneficiaria asociada' }, HOY).k, 'asociada');
+  assert.equal(R.situacion({ ...p, estado: 'Lista de espera' }, HOY), null);
+  assert.equal(R.situacion({ ...p, termino: '2026-10-31', nuevaTermino: '2027-09-30' }, HOY).k, 'ok');
+});
+
+test('indicadores de postulación: tasa, posición vigente y repostulación', () => {
+  const D = ejemplo();
+  assert.equal(R.conResultado(D.proyectos).length, 9);
+  assert.equal(Math.round(R.tasaAdjudicacion(D.proyectos) * 100), 67);
+  assert.equal(R.posVigente({ posLE: 12 }, { activadosLE: 5 }), 7);
+  assert.equal(R.posVigente({ posLE: 3 }, { activadosLE: 9 }), 1);
+  assert.equal(R.mejorPosicionLE(D.proyectos, D.convocatorias), 3);
+  assert.equal(R.tasaAdjudicacion([]), null);
+});
+
+test('fechas: suma de meses con fin de mes e inicio estimado', () => {
+  assert.equal(R.sumarMeses('2027-03-31', -1), '2027-02-28');
+  assert.equal(R.inicioEstimado({ termino: '2027-06-30', dur: 24 }), '2025-06-30');
+  assert.equal(R.diasEntre('2026-12-31', '2027-01-01'), 1);
+  assert.equal(R.obligacionVencida({ fecha: '2026-11-30', estado: 'Pendiente' }, HOY), true);
+  assert.equal(R.obligacionVencida({ fecha: '2026-11-30', estado: 'Realizado' }, HOY), false);
+});
+
+test('CSV neutraliza fórmulas y comillas', () => {
   assert.equal(R.celdaCSV('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"');
-  for (const c of ['+1', '-1', '@SUM(A1)', '\tx']) assert.ok(R.celdaCSV(c).startsWith('"\''), c);
-  assert.equal(R.celdaCSV('Texto normal'), '"Texto normal"');
-  assert.equal(R.celdaCSV(null), '""');
+  assert.equal(R.celdaCSV('+56 9'), '"\'+56 9"');
+  assert.equal(R.celdaCSV('-3'), '"\'-3"');
+  assert.equal(R.celdaCSV('texto'), '"texto"');
 });
 
-test('un borrador local solo se aplica si se hizo sobre la versión publicada vigente', () => {
-  const pub = base();
-  const editado = structuredClone(pub); editado.proy[0].obs = 'cambio local';
-  assert.equal(R.decidirBorrador(pub, { base: R.huella(pub), estado: editado }), 'aplicar');
-  const nuevaPublicada = structuredClone(pub); nuevaPublicada.proy[1].obs = 'cambio de otra persona';
-  assert.equal(R.decidirBorrador(nuevaPublicada, { base: R.huella(pub), estado: editado }), 'obsoleto');
-  assert.equal(R.decidirBorrador(pub, { base: R.huella(pub), estado: structuredClone(pub) }), 'ignorar');
-  assert.equal(R.decidirBorrador(pub, null), 'ignorar');
-  assert.equal(R.decidirBorrador(pub, { base: 'x', estado: { proy: 'no-array' } }), 'ignorar');
+test('tareas sugeridas dependen de la etapa', () => {
+  assert.deepEqual(J(R.tareasSugeridas({ estado: 'Lista de espera' })), ['Acompañamiento lista de espera', 'Apoyo a reformulación']);
+  assert.equal(R.tareasSugeridas({ estado: 'Adjudicado', fase: 'Por iniciar' })[0], 'Formalización');
+  assert.equal(R.tareasSugeridas({ estado: 'Adjudicado', fase: 'Vigente' })[0], 'Acompañamiento');
 });
 
-test('validarEstado detecta integridad referencial, enums, ids y tipos', () => {
-  const S = base();
-  S.proy[0].conv = 'inexistente';
-  S.proy[1].estado = 'Ganado';
-  S.proy[2].id = 'p1" onmouseover="x';
-  S.proy[3].monto = -10;
-  S.acc[0].proy = 'nadie';
-  S.conv[0].cierre = '28/04/2026';
-  const { errores } = R.validarEstado(S);
-  const txt = errores.join('\n');
-  for (const frag of ['convocatoria inexistente', 'estado no reconocido', 'id inválido', '«monto»', 'postulación inexistente', '«cierre»'])
-    assert.match(txt, new RegExp(frag.replace(/[«»]/g, '.')), frag);
+/* ---------- Migración ---------- */
+const migrar = () => {
+  const P = convertirPostulaciones(leerPostulaciones(readFileSync('tests/fixtures/legado-postulaciones.html', 'utf8')));
+  const C = convertirCartera(leerCartera(readFileSync('tests/fixtures/legado-cartera.html', 'utf8')), null);
+  return { P, C, ...unir(P, C) };
+};
+
+test('migración de postulaciones: roles, ids por folio y tareas sin huérfanas', () => {
+  const { P } = migrar();
+  assert.deepEqual(J(P.proyectos.map(p => p.id)), ['FX26F01', 'pos-p2', 'FX26F03']);
+  assert.equal(P.proyectos[1].rol, 'Beneficiaria asociada');
+  assert.equal(P.proyectos[2].fase, 'Por iniciar');
+  assert.equal(P.tareas.length, 1);
+  assert.equal(P.tareas[0].proyecto, 'FX26F01');
 });
 
-test('validarEstado rechaza estructuras que no son estado', () => {
-  assert.ok(R.validarEstado(null).errores.length);
-  assert.ok(R.validarEstado({ conv: [] }).errores.length);
+test('migración de cartera: notas con coma, fases, lista de espera, requisitos y activaciones', () => {
+  const { C } = migrar();
+  const p = id => C.proyectos.find(x => x.id === id);
+  assert.equal(p('FX25I01').nota, 4.9);
+  assert.equal(p('FX25I01').fase, 'Vigente');
+  assert.equal(p('FX24I02').rol, 'Beneficiaria asociada');
+  assert.equal(p('FX24I02').fase, 'Sin información');
+  assert.equal(p('FX24I02').rexAdj, undefined);
+  assert.equal(p('FX24I02').informeFinal, 'No');
+  assert.equal(p('FX25F09').origenLE, true);
+  assert.equal(p('FX25F07').estado, 'Lista de espera');
+  assert.equal(p('FX25F07').posLE, 12);
+  const c = C.convocatorias.find(x => x.nombre === 'FONIS 2025');
+  assert.equal(c.activadosLE, 5);
+  assert.equal(c.notaLE, 'Nota ficticia sobre la lista de espera.');
+  assert.equal(C.convocatorias.find(x => x.nombre === 'IDeA I+D 2025').requisitos, 'Garantía: Fiel cumplimiento\nInforme: Semestral');
+  assert.equal(C.proyectos.some(x => 'sexo' in x), false, 'el dato de sexo no se migra');
 });
 
-test('ids duplicados y textos excesivos son errores', () => {
-  const S = base();
-  S.proy[1].id = S.proy[0].id;
-  S.proy[2].titulo = 'x'.repeat(R.LIM.largo + 1);
-  const t = R.validarEstado(S).errores.join('\n');
-  assert.match(t, /duplicado/); assert.match(t, /supera/);
+test('migración de cartera con su base: compromisos pasan a tareas y comentarios de lista de espera a bitácora', () => {
+  const db = {
+    obligaciones: [{ id: '1', proyecto: 'FX25I01', obligacion: 'Informe', fecha: '2027-01-15', estado: 'Pendiente' }, { id: '2', proyecto: 'BORRADO', obligacion: 'x', fecha: '2027-01-15', estado: 'Pendiente' }],
+    seguimiento: [{ id: 's1', mes: '2026-11', compromisos: [{ descripcion: 'Actualizar matriz', proyecto: 'CARTERA', unidad: 'DITT', estado: 'Cumplido' }] }],
+    listaespera: [{ id: 'l1', proyecto: 'FX25F07', tipo: 'Postulación a la convocatoria siguiente', fecha: '2026-05-01', comentario: 'Se repostuló', autor: 'Persona ficticia', postulacion: 'Sí postuló' }],
+    cartera: [{ id: 'FX24I02', eliminado: true }]
+  };
+  const C = convertirCartera(leerCartera(readFileSync('tests/fixtures/legado-cartera.html', 'utf8')), db);
+  assert.equal(C.obligaciones.length, 1);
+  assert.equal(C.tareas[0].sesion, 's-s1'); assert.equal(C.tareas[0].estado, 'Completada');
+  assert.equal(C.bitacora[0].tipo, 'Reformulación'); assert.match(C.bitacora[0].descripcion, /Registrado por: Persona ficticia/);
+  assert.equal(C.proyectos.find(p => p.id === 'FX25F07').repostulacion, 'Sí postuló');
+  assert.equal(C.proyectos.some(p => p.id === 'FX24I02'), false);
+  assert.deepEqual(J(R.validarConjunto(C, HOY).errores), []);
 });
 
-test('avisos de calidad de datos', () => {
-  const av = R.validarEstado(base()).avisos.map(a => `${a.proy}:${a.msg}`).join('\n');
-  assert.match(av, /p8:Lista de espera sin posición/);
-  assert.match(av, /p8:Tiene resultado de concurso pero no fecha de envío/);
-});
-
-test('errores de formulario de postulación', () => {
-  assert.deepEqual([...R.erroresProyecto({ ir: 'X', posLE: '', nota: '', monto: '', envio: '' })], []);
-  assert.ok(R.erroresProyecto({ ir: '' }).length);
-  assert.ok(R.erroresProyecto({ ir: 'X', posLE: 1.5 }).length);
-  assert.ok(R.erroresProyecto({ ir: 'X', monto: -1 }).length);
-  assert.ok(R.erroresProyecto({ ir: 'X', nota: -0.1 }).length);
+test('unión de ambas herramientas: válida y con repostulación vinculada por título', () => {
+  const { datos, notas } = migrar();
+  assert.deepEqual(J(R.validarConjunto(datos, HOY).errores), []);
+  const nuevo = datos.proyectos.find(p => p.id === 'FX26F01');
+  assert.equal(nuevo.antecedente, 'FX25F07');
+  assert.equal(datos.proyectos.find(p => p.id === 'FX25F07').repostulacion, 'Sí postuló');
+  assert.ok(notas.some(n => /Repostulación detectada/.test(n)));
 });

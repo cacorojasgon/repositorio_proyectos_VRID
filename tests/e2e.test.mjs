@@ -1,10 +1,11 @@
-// Pruebas de interacción real con Chromium (Playwright). Compila data/ejemplo.json en un HTML temporal.
+// Pruebas de interacción real con Chromium (Playwright).
+// Compila data/ejemplo.json en un HTML temporal y simula la base compartida del entorno de artefactos.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 
@@ -14,6 +15,7 @@ const { chromium } = await import('playwright').catch(() => createRequire(import
 const dir = mkdtempSync(join(tmpdir(), 'seg-e2e-'));
 const html = join(dir, 'index.html');
 const URL_APP = pathToFileURL(html).href;
+const EJEMPLO = JSON.parse(readFileSync('data/ejemplo.json', 'utf8'));
 let browser;
 
 before(async () => {
@@ -22,124 +24,195 @@ before(async () => {
 });
 after(async () => { await browser?.close(); rmSync(dir, { recursive: true, force: true }); });
 
-async function abrir({ claude, storage } = {}) {
-  const ctx = await browser.newContext({ acceptDownloads: true });
+/* Base compartida simulada: misma interfaz que claude.use('db'), 'user' y 'downloads'. */
+function baseSimulada({ seed, puede, lento }) {
+  const store = {}, subs = {};
+  const copia = v => JSON.parse(JSON.stringify(v));
+  for (const [c, rows] of Object.entries(seed || {})) if (Array.isArray(rows)) store[c] = new Map(rows.map(({ id, ...r }) => [id, r]));
+  const snap = c => ({ docs: [...(store[c] || new Map()).entries()].map(([id, d]) => ({ id, data: () => copia(d) })) });
+  const emitir = c => (subs[c] || []).forEach(f => setTimeout(() => f(snap(c)), 0));
+  window.__base = { escrituras: 0, descargas: [], escribir(c, id, rec) { (store[c] ||= new Map()).set(id, rec); emitir(c); }, leer: (c, id) => store[c] && store[c].get(id), cuenta: c => (store[c] ? store[c].size : 0) };
+  const db = { collection: c => ({
+    onSnapshot(cb) { (subs[c] ||= []).push(cb); if (!lento) setTimeout(() => cb(snap(c)), 0); return () => {}; },
+    doc: id => ({
+      async set(rec) { if (puede === false) throw new Error('permiso denegado'); window.__base.escrituras++; (store[c] ||= new Map()).set(id, copia(rec)); emitir(c); },
+      async delete() { if (puede === false) throw new Error('permiso denegado'); store[c] && store[c].delete(id); emitir(c); }
+    })
+  }) };
+  const user = { id: async () => 'u-prueba', can: async () => puede ?? true, profiles: async ids => Object.fromEntries(ids.map(i => [i, { name: 'Persona de prueba' }])) };
+  const downloads = { save: async ({ filename, data }) => { window.__base.descargas.push({ filename, texto: await data.text() }); } };
+  window.claude = { use: async cap => ({ db, user, downloads })[cap] || null };
+}
+
+async function abrir(opts) {
+  const ctx = await browser.newContext();
   const page = await ctx.newPage();
   const errores = [];
   page.on('pageerror', e => errores.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errores.push(m.text()); });
-  if (claude) await page.addInitScript(claude);
-  if (storage) await page.addInitScript(storage);
+  if (opts) await page.addInitScript(baseSimulada, opts);
   await page.goto(URL_APP);
+  await page.waitForSelector('#main h2');
   return { page, ctx, errores };
 }
+const toast = page => page.locator('#toast');
+// Cambia de vista y espera a que la navegación y el contenido se hayan redibujado.
+async function ir(page, v) {
+  await page.evaluate(v => { location.hash = v; }, v);
+  await page.waitForFunction(v => document.querySelector('nav a[aria-current="page"]')?.getAttribute('href') === '#' + v, v);
+}
 
-test('carga sin errores y KPIs coherentes', async () => {
+test('modo local: carga la demostración sin errores y con indicadores coherentes', async () => {
   const { page, ctx, errores } = await abrir();
-  const kpis = await page.locator('.kpis').innerText();
-  assert.match(kpis, /mejor posición: 3/);
-  assert.doesNotMatch(kpis, /Infinity|NaN|undefined/);
-  assert.match(kpis, /1 registradas que no se enviaron/);
-  assert.match(await page.locator('.dq').innerText(), /Lista de espera sin posición/);
+  await assert.doesNotReject(page.getByText('Datos de demostración').waitFor());
+  const txt = await page.locator('#main').innerText();
+  assert.match(txt, /67%/);
+  assert.match(txt, /mejor posición vigente: 3/i);
+  assert.match(txt, /\$835 M/);
+  assert.match(await page.locator('#connText').innerText(), /demostración/);
+  for (const v of ['postulaciones', 'listas-espera', 'cartera', 'obligaciones', 'tareas', 'bitacora', 'sesiones', 'convocatorias', 'datos']) {
+    await ir(page, v);
+  }
   assert.deepEqual(errores, []);
   await ctx.close();
 });
 
-test('sin lista de espera en el filtro la mejor posición es «—» (antes Infinity)', async () => {
-  const { page, ctx } = await abrir();
-  await page.click('button[data-f="estado"][data-v="Adjudicado"]');
-  assert.match(await page.locator('.kpis').innerText(), /mejor posición: —/);
-  assert.equal(await page.getAttribute('button[data-f="estado"][data-v="Adjudicado"]', 'aria-pressed'), 'true');
+test('base compartida vacía: no siembra datos al cargar y permite importar la migración', async () => {
+  const { page, ctx, errores } = await abrir({ seed: {} });
+  await page.getByText('La base está vacía').waitFor();
+  assert.equal(await page.evaluate(() => window.__base.escrituras), 0, 'la carga no escribe datos');
+  assert.match(await page.locator('#connText').innerText(), /compartidos con el equipo/);
+  await page.locator('#fImp').setInputFiles(resolve('data/ejemplo.json'));
+  await page.locator('#bImpOk').click();
+  await page.waitForFunction(() => window.__base.cuenta('proyectos') === 13);
+  await assert.doesNotReject(toast(page).getByText(/registros importados/).waitFor());
+  assert.equal(await page.evaluate(() => window.__base.cuenta('obligaciones')), EJEMPLO.obligaciones.length);
+  const p = await page.evaluate(() => window.__base.leer('proyectos', 'DEMO25I01'));
+  assert.equal(p.autorId, 'u-prueba'); assert.ok(p.actualizado);
+  await page.getByText('Resultado por convocatoria').waitFor();
+  assert.deepEqual(errores, []);
   await ctx.close();
 });
 
-test('filas accesibles por teclado y foco devuelto al cerrar', async () => {
+test('importación con errores no escribe nada', async () => {
+  const { page, ctx } = await abrir({ seed: {} });
+  const malo = { ...EJEMPLO, tareas: [{ id: 'tx', proyecto: 'NO-EXISTE', tipo: 'Otra', desc: 'x', estado: 'Pendiente' }] };
+  await page.locator('#fImp').setInputFiles({ name: 'malo.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(malo)) });
+  await page.getByText(/No se puede importar: 1 errores/).waitFor();
+  assert.equal(await page.locator('#bImpOk').count(), 0);
+  assert.equal(await page.evaluate(() => window.__base.escrituras), 0);
+  await ctx.close();
+});
+
+test('ficha del proyecto: ciclo de vida, repostulación vinculada y foco al cerrar', async () => {
   const { page, ctx } = await abrir();
-  await page.click('[data-tab="postulaciones"]');
-  const fila = page.locator('tr.ck').first();
-  await fila.focus();
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('[role=dialog]');
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('role')), 'dialog');
+  await ir(page, 'listas-espera');
+  const fila = page.locator('tr[data-id="DEMO26F01"]');
+  await fila.focus(); await page.keyboard.press('Enter');
+  const ficha = page.locator('#pdlg');
+  await ficha.getByText('Repostulación de').waitFor();
+  assert.match(await ficha.innerText(), /DEMO25F07 · FONIS 2025/);
+  await ficha.getByRole('button', { name: /DEMO25F07/ }).click();
+  await page.locator('#pdTitle', { hasText: 'DEMO25F07' }).waitFor();
   await page.keyboard.press('Escape');
-  assert.equal(await page.locator('[role=dialog]').count(), 0);
-  assert.equal(await page.evaluate(() => document.activeElement.matches('tr.ck')), true);
+  await page.waitForFunction(() => !document.querySelector('#pdlg').open);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.id), 'DEMO26F01');
   await ctx.close();
 });
 
-test('validación del formulario conserva lo escrito', async () => {
+test('adjudicar una postulación la lleva a la cartera con fase «Por iniciar»', async () => {
   const { page, ctx } = await abrir();
-  await page.click('[data-tab="postulaciones"]');
-  await page.locator('tr.ck').first().click();
-  await page.fill('#fp [name=monto]', '-5');
-  await page.click('#fp button[type=submit]');
-  await page.waitForSelector('.toast');
-  assert.match(await page.locator('.toast').last().innerText(), /negativo/);
-  assert.equal(await page.inputValue('#fp [name=monto]'), '-5');
+  await ir(page, 'postulaciones');
+  await page.locator('tr[data-id="DEMO26F03"]').click();
+  await page.locator('#pdlg').getByRole('button', { name: 'Editar proyecto' }).click();
+  await page.locator('#f_estado').selectOption('Adjudicado');
+  await page.locator('#f_monto').fill('80000000');
+  await page.locator('#frm button[type=submit]').click();
+  await toast(page).getByText('Cambios guardados').waitFor();
+  await page.keyboard.press('Escape');
+  await ir(page, 'cartera');
+  const fila = page.locator('tr[data-id="DEMO26F03"]');
+  await fila.waitFor();
+  assert.match(await fila.innerText(), /Por iniciar/);
   await ctx.close();
 });
 
-test('CSV neutraliza fórmulas', async () => {
-  const { page, ctx } = await abrir();
-  const [d] = await Promise.all([page.waitForEvent('download'), page.click('#bCsv')]);
-  const txt = readFileSync(await d.path(), 'utf8');
-  assert.match(txt, /"'=HYPERLINK/);
-  assert.match(txt, /Revisora DGI/);
+test('edición concurrente: el segundo guardado se rechaza sin sobrescribir', async () => {
+  const { page, ctx } = await abrir({ seed: EJEMPLO });
+  await ir(page, 'cartera');
+  await page.locator('tr[data-id="DEMO25I01"]').click();
+  await page.locator('#pdlg').getByRole('button', { name: 'Editar proyecto' }).click();
+  await page.locator('#f_obs').fill('Cambio de quien llegó tarde');
+  await page.evaluate(() => { const r = window.__base.leer('proyectos', 'DEMO25I01'); window.__base.escribir('proyectos', 'DEMO25I01', { ...r, obs: 'Cambio de otra persona', actualizado: '2026-12-11T10:00:00Z' }); });
+  await page.waitForTimeout(50);
+  await page.locator('#frm button[type=submit]').click();
+  await toast(page).getByText(/Otra persona modificó este registro/).waitFor();
+  assert.equal((await page.evaluate(() => window.__base.leer('proyectos', 'DEMO25I01'))).obs, 'Cambio de otra persona');
   await ctx.close();
 });
 
-test('borrador obsoleto no se aplica y queda descargable', async () => {
-  const storage = `localStorage.setItem('seguimientoID:v2:' + location.pathname, JSON.stringify({base:'00000000',estado:{conv:[],proy:[],acc:[]}}))`;
-  const { page, ctx } = await abrir({ storage });
-  await page.waitForSelector('.toast');
-  assert.match(await page.locator('.toast').innerText(), /versión anterior/);
-  assert.equal(await page.isVisible('#bDraft'), true);
-  assert.match(await page.locator('.kpis').innerText(), /Postulaciones enviadas\s*9/i);
+test('eliminar exige confirmación y se bloquea si hay registros asociados', async () => {
+  const { page, ctx } = await abrir({ seed: EJEMPLO });
+  await ir(page, 'cartera');
+  await page.locator('tr[data-id="DEMO25I03"]').click();
+  const b = page.locator('#pdlg').getByRole('button', { name: 'Eliminar' });
+  await b.click();
+  await page.locator('#pdlg').getByRole('button', { name: 'Confirmar eliminación' }).click();
+  await toast(page).getByText(/registros asociados/).waitFor();
+  assert.ok(await page.evaluate(() => window.__base.leer('proyectos', 'DEMO25I03')));
   await ctx.close();
 });
 
-const mockClaude = modo => `window.__pub=[];window.claude={use:n=>n==='artifact'?Promise.resolve({publish:h=>{${modo === 'conflict' ? "return Promise.reject({code:'conflict'})" : 'window.__pub.push(h);return Promise.resolve()'}}}):Promise.reject(new Error('no'))}`;
-
-test('guardar publica HTML con el estado nuevo y se puede volver a leer', async () => {
-  const { page, ctx, errores } = await abrir({ claude: mockClaude('ok') });
-  await page.click('[data-tab="acciones"]');
-  await page.selectOption('select[data-ae="a2"]', 'Completada');
-  await page.click('#bSave');
-  await page.waitForFunction(() => window.__pub.length === 1);
-  const pub = await page.evaluate(() => window.__pub[0]);
-  const S = JSON.parse(pub.match(/<script type="application\/json" id="state">([\s\S]*?)<\/script>/)[1]);
-  assert.equal(S.acc.find(a => a.id === 'a2').estado, 'Completada');
-  assert.equal(await page.isDisabled('#bSave'), true);
-  assert.deepEqual(errores, []);
+test('historial registra autoría por identificador y muestra el nombre del perfil', async () => {
+  const { page, ctx } = await abrir({ seed: EJEMPLO });
+  await ir(page, 'obligaciones');
+  await page.locator('button[data-action="estado-obl"][data-id="o2"][data-v="Realizado"]').click();
+  await toast(page).getByText('Estado actualizado: Realizado').waitFor();
+  await ir(page, 'datos');
+  await page.getByText('Persona de prueba').first().waitFor();
+  const h = await page.evaluate(() => window.__base.cuenta('historial'));
+  assert.equal(h, 1);
   await ctx.close();
 });
 
-test('conflicto de versiones bloquea el guardado y lo informa', async () => {
-  const { page, ctx } = await abrir({ claude: mockClaude('conflict') });
-  await page.click('[data-tab="acciones"]');
-  await page.selectOption('select[data-ae="a2"]', 'Completada');
-  await page.click('#bSave');
-  await page.waitForSelector('text=Conflicto de versiones');
-  assert.equal(await page.isDisabled('#bSave'), true);
+test('CSV neutraliza fórmulas y el texto con etiquetas no se ejecuta', async () => {
+  const seed = JSON.parse(JSON.stringify(EJEMPLO));
+  seed.proyectos.find(p => p.id === 'DEMO26T01').titulo = '<img src=x onerror="window.__xss=1">Título con etiqueta';
+  const { page, ctx } = await abrir({ seed });
+  await ir(page, 'postulaciones');
+  await page.getByText('<img src=x onerror="window.__xss=1">Título con etiqueta').waitFor();
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  await page.locator('button[data-action="csv"][data-que="postulaciones"]').click();
+  await page.waitForFunction(() => window.__base.descargas.length === 1);
+  const { filename, texto } = await page.evaluate(() => window.__base.descargas[0]);
+  assert.match(filename, /\.csv$/);
+  assert.ok(texto.includes(`"'=HYPERLINK(""https://ejemplo.invalid""`));
+  assert.ok(texto.includes(`"'+caso de prueba`));
   await ctx.close();
 });
 
-test('descartar cambios restaura la versión publicada', async () => {
-  const { page, ctx } = await abrir();
-  await page.click('[data-tab="acciones"]');
-  await page.selectOption('select[data-ae="a2"]', 'Completada');
-  await page.reload();
-  assert.match(await page.locator('#st').innerText(), /Cambios sin guardar/);
-  await page.click('#bDesc'); await page.click('#bDesc');
-  assert.match(await page.locator('#st').innerText(), /Actualizado/);
-  await ctx.close();
+test('solo lectura y carga pendiente bloquean la edición', async () => {
+  const lectura = await abrir({ seed: EJEMPLO, puede: false });
+  await lectura.page.getByText('solo lectura').waitFor();
+  await ir(lectura.page, 'tareas');
+  await lectura.page.locator('select[data-action-change="estado-tarea"]').first().waitFor();
+  assert.equal(await lectura.page.locator('select[data-action-change="estado-tarea"]:not([disabled])').count(), 0);
+  assert.equal(await lectura.page.getByRole('button', { name: /^Agregar/ }).count(), 0);
+  await lectura.ctx.close();
+
+  const lenta = await abrir({ seed: EJEMPLO, lento: true });
+  await lenta.page.getByText('Cargando datos compartidos').waitFor();
+  assert.equal(await lenta.page.getByRole('button', { name: /^Agregar|Importar/ }).count(), 0);
+  assert.equal(await lenta.page.evaluate(() => window.__base.escrituras), 0);
+  await lenta.ctx.close();
 });
 
-test('importar JSON inválido no altera los datos', async () => {
-  const { page, ctx } = await abrir();
-  await page.setInputFiles('#fImp', { name: 'malo.json', mimeType: 'application/json', buffer: Buffer.from('{"conv":[],"proy":[{"id":"x"}],"acc":[]}') });
-  await page.waitForSelector('.toast');
-  assert.match(await page.locator('.toast').innerText(), /No se importó/);
-  assert.match(await page.locator('#st').innerText(), /Actualizado/);
+test('vista móvil sin desborde horizontal de la página', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.goto(URL_APP + '#cartera');
+  await page.waitForSelector('#main h2');
+  const w = await page.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(w <= 392, `ancho de página ${w}`);
   await ctx.close();
 });

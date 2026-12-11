@@ -26,9 +26,12 @@ jobs:
       - run: npm run validate
       - run: npm test
       - run: npm run build
+      - run: npm run build:publicar
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         with:
-          name: panel-ejemplo
-          path: dist/index.html
+          name: herramienta
+          path: |
+            dist/index.html
+            dist/publicar/index.html
