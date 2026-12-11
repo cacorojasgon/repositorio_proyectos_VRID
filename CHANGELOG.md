@@ -1,9 +1,12 @@
 # Cambios
 
-## [Sin publicar]
+## 0.5.0 · 11-12-2026
 
 ### Agregado
 - Despliegue por etapas en Vercel: sin clave de Clerk se publica la demostración; `MODO_DESPLIEGUE` fija el modo y `GET /api/estado` informa las piezas conectadas (docs/DESPLIEGUE-POR-ETAPAS.md).
+
+### Cambiado
+- README orientado a quienes usan y administran la herramienta.
 
 ### Corregido
 - Las variables de Clerk y Neon se reconocen aunque la integración de Vercel las haya creado con prefijo; se acepta `POSTGRES_URL` como alternativa a `DATABASE_URL`.

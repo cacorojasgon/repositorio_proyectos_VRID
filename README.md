@@ -1,52 +1,91 @@
 # Seguimiento de proyectos I+D UNAB
 
-Herramienta institucional para seguir, en un solo lugar, los proyectos de I+D con participación de la Universidad Andrés Bello durante todo su ciclo:
+Herramienta institucional para seguir, en un solo lugar, los proyectos de I+D con participación de la Universidad Andrés Bello, desde la postulación hasta el cierre. La usan la Dirección General de Investigación (DGI) y la Dirección de Innovación y Transferencia Tecnológica (DITT) para conocer el estado de cada proyecto, coordinar las acciones de seguimiento y anticipar plazos y obligaciones.
 
-- Postulación: convocatorias, resultado por proyecto, listas de espera con posición vigente y distancia a la nota de corte, repostulaciones.
-- Adjudicación y ejecución: cartera por instrumento y concurso, situación de cada proyecto, plazos, obligaciones, alertas, riesgos y bitácora de gestiones.
-- Coordinación: tareas con responsable y fecha, y sesiones mensuales DGI–DITT con sus compromisos.
+Cada persona ingresa con su cuenta institucional. Todas trabajan sobre los mismos datos, y cada cambio queda registrado con su autor y fecha.
 
-El mismo código funciona de tres maneras:
+> Este repositorio contiene solo el código y datos de ejemplo ficticios. Los datos reales de proyectos y personas viven en la base de datos del despliegue y nunca se versionan.
 
-- Despliegue propio en Vercel, con Postgres (Neon) e ingreso con Clerk (ADR-0004).
-- Artefacto de Claude, con la base compartida del artefacto (ADR-0003).
-- Modo local, con los datos en el navegador, para demostración.
+## Qué permite hacer
 
-En los dos primeros hay control de edición concurrente e historial de cambios con autoría.
+| Sección | Para qué sirve |
+|---|---|
+| Resumen | Panorama de postulaciones, adjudicaciones, cartera en ejecución y pendientes próximos |
+| Postulaciones | Resultado de cada proyecto por convocatoria, con filtros por estado y rol institucional |
+| Listas de espera | Posición vigente de cada proyecto y distancia a la nota de corte |
+| Cartera en ejecución | Proyectos adjudicados por instrumento y concurso, con su fase, plazos y situación |
+| Obligaciones, alertas y riesgos | Informes, rendiciones y otros compromisos con el financiador, y señales de atención |
+| Tareas y compromisos | Acciones de seguimiento con responsable y fecha, incluidas las acordadas en sesiones |
+| Bitácora | Registro de gestiones y comunicaciones por proyecto |
+| Sesiones DGI–DITT | Sesiones mensuales de coordinación y sus compromisos |
+| Convocatorias y requisitos | Instrumentos, fechas de cierre y requisitos de cada concurso |
+| Datos e historial | Exportación e importación de datos, avisos de calidad e historial de cambios |
 
-> Este repositorio no contiene datos reales. Nombres de personas, resultados y observaciones internas se gestionan fuera del control de versiones (ADR-0001).
+## Acceso y permisos
 
-## Estructura
+- Ingreso: con la cuenta institucional. Solo se aceptan correos de los dominios autorizados (por omisión, unab.cl).
+- Lectura: toda persona con acceso puede consultar la información.
+- Edición: solo las personas designadas como editoras pueden crear, modificar o eliminar registros.
+- Edición simultánea: si otra persona modificó un registro mientras usted lo editaba, la herramienta no guarda y le pide volver a abrirlo para ver la versión actual. Ningún cambio se sobrescribe sin aviso.
+- Historial: cada creación, modificación o eliminación queda registrada con su autor y fecha en «Datos e historial».
 
+El permiso de edición lo asigna quien administra la herramienta (ver «Administración»).
+
+## Respaldo de los datos
+
+«Datos e historial» → «Exportar JSON» descarga todas las colecciones, incluido el historial. El mismo archivo se puede importar con «Importar JSON», que agrega o reemplaza registros por su identificador sin borrar los demás. Se recomienda exportar antes de cualquier carga masiva.
+
+## Administración
+
+### Despliegue en Vercel
+
+La herramienta se publica en Vercel. Usa una base Postgres en Neon y gestiona el ingreso con Clerk. La conexión de estos servicios se hace por etapas: primero se publica una demostración sin servicios, y luego se agregan la base de datos, el ingreso y la edición, cada uno con su propia verificación. La guía completa está en [docs/DESPLIEGUE-POR-ETAPAS.md](docs/DESPLIEGUE-POR-ETAPAS.md).
+
+Configuración del proyecto en Vercel:
+
+- Framework Preset: «Other». El resto de la configuración se toma de `vercel.json`.
+- Node.js: 22.x.
+- Neon: Storage → Neon, región AWS sa-east-1 (São Paulo), con una rama de base de datos por cada vista previa. Agrega `DATABASE_URL`.
+- Clerk: Integrations → Clerk, en Production y Preview. Agrega `CLERK_SECRET_KEY` y `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`.
+- Protección: Vercel Authentication activa en las vistas previas.
+
+Variables de entorno propias (Settings → Environment Variables):
+
+| Variable | Ejemplo | Uso |
+|---|---|---|
+| `DOMINIOS_PERMITIDOS` | `unab.cl` | Dominios de correo con acceso, separados por comas |
+| `EDITORES` | `persona1@unab.cl,persona2@unab.cl` | Correos con permiso de edición |
+| `MODO_DESPLIEGUE` | `servidor` | `demostracion`, `servidor` o `auto` (por omisión). Ver la guía de etapas |
+| `ORIGENES_AUTORIZADOS` | `https://seguimiento.unab.cl` | Opcional: dominios propios desde los que se aceptan sesiones. Por omisión, los del despliegue |
+
+El permiso de edición también se puede asignar en Clerk, agregando `{"rol": "editor"}` en los metadatos públicos de la persona.
+
+La ruta `/api/estado` indica qué servicios están conectados, sin mostrar claves ni datos. Si la base de datos o la clave secreta de Clerk faltan, la API responde con un mensaje que indica cuál falta.
+
+### Carga inicial de datos
+
+Con la base vacía, una persona editora importa el archivo consolidado con «Importar JSON», desde el resumen o desde «Datos e historial». Ese archivo se genera fuera del repositorio, a partir de las planillas y registros de origen, con el script de migración:
+
+```bash
+node scripts/migrar.mjs --postulaciones data/privado/postulaciones.html --cartera data/privado/cartera.html --cartera-db data/privado/cartera-db.json
 ```
-src/
-  template.html   esqueleto de la página
-  styles.css      estilos
-  reglas.js       esquema, reglas de negocio y validación, sin DOM
-  store.js        almacenamiento: base compartida o navegador
-  app.js          interfaz
-api/
-  index.js        función de Vercel: todas las rutas /api/*
-servidor/
-  nucleo.mjs      rutas, autorización, validación y concurrencia (sin dependencias de plataforma)
-  neon.mjs        adaptador de Postgres (Neon)
-  clerk.mjs       verificación de sesión y perfiles (Clerk)
-  local.mjs       servidor local con Postgres en memoria e identidad simulada
-scripts/
-  build.mjs       compila src/ en un HTML autocontenido (con o sin datos de demostración)
-  validate.mjs    valida un archivo de datos y lista avisos de calidad
-  migracion.mjs   conversión de las herramientas anteriores al modelo actual
-  migrar.mjs      línea de comandos de la migración
-data/
-  ejemplo.json    datos sintéticos (formato de importación)
-  privado/        datos reales (excluido por .gitignore)
-tests/            pruebas de reglas y migración (node:test) y de interacción (Playwright)
-docs/             auditorías, hoja de ruta, modelo de datos y decisiones (ADR)
+
+El resultado queda en `data/privado/consolidado.json`, una carpeta excluida del control de versiones. El script une las fuentes por código de proyecto, crea las convocatorias, detecta repostulaciones y valida el resultado con las mismas reglas que aplica la herramienta. No incorpora datos personales innecesarios para la gestión. Antes de importar, revise los avisos:
+
+```bash
+node scripts/validate.mjs data/privado/consolidado.json
 ```
+
+### Otras formas de uso
+
+El mismo código también puede funcionar sin servidor:
+
+- Artefacto de Claude: `npm run build:publicar` genera `dist/publicar/index.html`, que se publica como artefacto con las capacidades de base de datos, perfil de las personas y descargas (`{"db": {}, "user": {"scopes": ["profile"]}, "downloads": true}`). Los datos quedan en la base compartida del artefacto.
+- Modo local: `npm run build` genera `dist/index.html` con los datos de ejemplo. Los cambios quedan solo en el navegador; sirve para demostraciones y capacitación.
 
 ## Desarrollo
 
-Requisitos: Node.js 20 o superior.
+Requisitos: Node.js 22.
 
 ```bash
 npm install
@@ -60,31 +99,9 @@ npx playwright install chromium
 npm run check
 ```
 
-`npm run check` valida los datos de ejemplo, ejecuta las pruebas de reglas y migración, compila `dist/index.html` con la demostración y prueba la interacción en Chromium con una base compartida simulada.
+`npm run check` valida los datos de ejemplo y ejecuta las pruebas de reglas, migración y servidor. También compila las versiones de la página y prueba la interacción en Chromium.
 
-## Desplegar en Vercel
-
-La conexión se hace por etapas (demostración, base, identidad y edición), descritas en [docs/DESPLIEGUE-POR-ETAPAS.md](docs/DESPLIEGUE-POR-ETAPAS.md). Sin clave de Clerk la compilación publica la demostración; `MODO_DESPLIEGUE` (`demostracion`, `servidor` o `auto`) fija el modo, y `GET /api/estado` informa qué piezas están conectadas.
-
-Servicios (equipo «UNAB projects» en Vercel):
-
-1. Proyecto de Vercel conectado a este repositorio. Framework Preset «Other»; la configuración se toma de `vercel.json`.
-2. Base Postgres: en el proyecto, Storage → Neon (Marketplace). Elegir la región más cercana a São Paulo disponible. Agrega `DATABASE_URL`.
-3. Identidad: Integrations → Clerk (Marketplace). Agrega `CLERK_SECRET_KEY` y `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`.
-4. Variables propias, en Settings → Environment Variables:
-
-| Variable | Ejemplo | Uso |
-|---|---|---|
-| DOMINIOS_PERMITIDOS | unab.cl | Solo correos de estos dominios acceden (separar con comas) |
-| EDITORES | correo1@unab.cl,correo2@unab.cl | Pueden editar, además de quienes tengan `rol: "editor"` en Clerk |
-| ORIGENES_AUTORIZADOS | https://seguimiento.ejemplo.cl | Opcional: dominios propios desde los que se aceptan sesiones; por omisión, los del despliegue |
-
-5. En Clerk: activar el ingreso con Microsoft o correo y, si el plan lo permite, restringir el registro a @unab.cl. Para dar edición a una persona, agregar en sus metadatos públicos `{"rol": "editor"}`.
-6. Volver a desplegar. Con la base vacía, una persona editora importa `data/privado/consolidado.json` desde «Datos e historial».
-
-Si la integración se conectó con un prefijo (por ejemplo `STORAGE_DATABASE_URL`), se reconoce igual; también se acepta `POSTGRES_URL`. Con `MODO_DESPLIEGUE=servidor` y sin la clave pública de Clerk, la compilación falla e indica el entorno de Vercel y los nombres de las variables de Clerk que sí ve, nunca sus valores. Sin `DATABASE_URL` o `CLERK_SECRET_KEY`, la API responde 503 con el motivo.
-
-Para desarrollar sin servicios externos:
+Para trabajar con el servidor completo sin servicios externos:
 
 ```bash
 npm run dev:servidor
@@ -92,56 +109,26 @@ npm run dev:servidor
 
 Abre la herramienta en http://localhost:3000 con Postgres en memoria e identidad simulada.
 
-## Publicar como artefacto de Claude
+Estructura del código:
 
-1. Compilar la versión sin datos de demostración:
-
-```bash
-npm run build:publicar
+```
+src/          página: plantilla, estilos, reglas de negocio, almacenamiento e interfaz
+api/          función de Vercel que atiende todas las rutas /api/*
+servidor/     API: rutas, permisos, validación, concurrencia y adaptadores de Neon y Clerk
+scripts/      compilación, validación y migración de datos
+data/         datos de ejemplo ficticios (los reales van en data/privado/, excluido)
+tests/        pruebas de reglas, migración, servidor e interacción
+docs/         guía de despliegue, modelo de datos, fichas de indicadores y decisiones de arquitectura
 ```
 
-2. Publicar `dist/publicar/index.html` como artefacto nuevo.
-3. Declarar las capacidades del artefacto: base de datos, identidad de las personas (perfil) y descargas. En el formato del entorno: `{"db": {}, "user": {"scopes": ["profile"]}, "downloads": true}`.
-4. Abrir el artefacto: debe indicar «Datos compartidos con el equipo» y una base vacía.
-5. Importar el archivo consolidado (sección siguiente) desde «Datos e historial» → «Importar JSON».
-6. Compartir el artefacto solo con el equipo que debe ver los datos.
-
-Las versiones posteriores del código se publican sobre el mismo artefacto y no tocan los datos.
-
-## Migrar las herramientas anteriores
-
-Guardar en `data/privado/` el HTML de cada herramienta anterior y, si está disponible, la exportación de las colecciones de la base de la herramienta de cartera (`obligaciones`, `alertas`, `riesgos`, `bitacora`, `seguimiento`, `proyectos`, `listaespera`, `cartera`), como un JSON con una lista por colección.
-
-```bash
-node scripts/migrar.mjs --postulaciones data/privado/postulaciones.html --cartera data/privado/cartera.html --cartera-db data/privado/cartera-db.json
-```
-
-El resultado queda en `data/privado/consolidado.json`. El script:
-
-- Une ambas fuentes por código de proyecto y crea las convocatorias a partir de los concursos.
-- Convierte roles, notas con coma decimal, fases, comentarios de lista de espera, compromisos de sesión y requisitos.
-- Detecta repostulaciones por título entre convocatorias y las informa para verificar.
-- No migra el dato de sexo de quien dirige el proyecto (hallazgo C4).
-- Valida el resultado con las mismas reglas de la página.
-
-Revisar los avisos antes de importar:
-
-```bash
-node scripts/validate.mjs data/privado/consolidado.json
-```
-
-## Respaldo
-
-«Datos e historial» → «Exportar JSON» descarga todas las colecciones, incluido el historial. El mismo archivo se puede volver a importar.
+Las convenciones para contribuir están en `CLAUDE.md`. Los cambios por versión, en `CHANGELOG.md`.
 
 ## Documentación
 
-- `docs/AUDITORIA-2026-12-07.md`: auditoría del seguimiento de postulaciones.
-- `docs/AUDITORIA-CARTERA-2026-12-11.md`: auditoría de la herramienta de cartera y de la consolidación.
-- `docs/MEJORAS.md`: hoja de ruta y fichas de indicadores.
-- `docs/MODELO-DATOS.md`: colecciones, campos, reglas y correspondencia con las herramientas anteriores.
-- `docs/adr/`: decisiones de arquitectura.
-- `CHANGELOG.md`: cambios por versión.
+- [docs/DESPLIEGUE-POR-ETAPAS.md](docs/DESPLIEGUE-POR-ETAPAS.md): puesta en marcha en Vercel, con verificación y reversión por etapa.
+- [docs/MODELO-DATOS.md](docs/MODELO-DATOS.md): colecciones, campos, reglas de validación y API.
+- [docs/MEJORAS.md](docs/MEJORAS.md): hoja de ruta y fichas de los indicadores del tablero.
+- [docs/adr/](docs/adr/): decisiones de arquitectura.
 
 ## Uso interno
 

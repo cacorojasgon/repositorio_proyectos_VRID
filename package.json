@@ -1,6 +1,6 @@
 {
   "name": "seguimiento-id-unab",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Seguimiento de proyectos I+D con participación UNAB: postulación, resultado, listas de espera, ejecución, obligaciones y coordinación DGI–DITT.",
   "type": "module",
