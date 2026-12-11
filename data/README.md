@@ -1,10 +1,6 @@
 # Datos
 
-- `ejemplo.json`: datos sintéticos para desarrollo y pruebas. No corresponden a personas ni proyectos reales.
-- `privado/`: datos reales. Esta carpeta está excluida del control de versiones y nunca debe subirse al repositorio.
+- `ejemplo.json`: datos sintéticos de demostración y pruebas, en el formato de importación (versión 3). No corresponden a personas ni proyectos reales.
+- `privado/`: datos reales. Excluida del control de versiones; nunca debe subirse al repositorio.
 
-Para trabajar con datos reales, guarda el HTML del artefacto publicado en `privado/` y ejecuta:
-
-    node scripts/extract.mjs data/privado/artefacto.html data/privado/estado.json
-    node scripts/validate.mjs data/privado/estado.json
-    node scripts/build.mjs data/privado/estado.json data/privado/dist/index.html
+Para preparar los datos reales a partir de las herramientas anteriores, ver «Migrar las herramientas anteriores» en el README principal. El resultado queda en `privado/consolidado.json`.

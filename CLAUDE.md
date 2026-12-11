@@ -1,12 +1,16 @@
 # Convenciones del proyecto
 
 ## Prohibiciones
-- Nunca versionar datos reales: nada en `data/privado/`, ningún CSV o JSON exportado, ningún nombre de persona real en código, pruebas, issues o commits.
+- Nunca versionar datos reales: nada en `data/privado/`, ningún CSV o JSON exportado, ningún nombre de persona real ni código de proyecto real en código, pruebas, documentación, issues o commits.
 - No usar `innerHTML` con datos sin pasar por `esc()`.
 - No duplicar reglas de validación fuera de `src/reglas.js`.
+- La página no escribe datos al cargar: nada de datos iniciales en la base compartida (ADR-0003).
+- No usar `confirm()`, `alert()` ni `prompt()`: el entorno de artefactos puede bloquearlos.
 
 ## Invariantes
-- La página compilada es un único HTML autocontenido con un bloque `<script type="application/json" id="state">`; el guardado depende de esa forma.
+- La página compilada es un único HTML autocontenido; los datos viven en la base compartida, un documento por registro (ADR-0003).
+- Toda escritura pasa por `Store.save`, `Store.patch`, `Store.remove` o `Store.importar`, que validan, sellan `actualizado` y `autorId` y registran el historial.
+- Cambiar la forma de los datos exige actualizar en el mismo commit `src/reglas.js`, `scripts/migracion.mjs`, `docs/MODELO-DATOS.md` y las pruebas.
 - Todo indicador nuevo del tablero lleva ficha en `docs/MEJORAS.md` con contrapeso, vías de evasión y decisión asociada.
 
 ## Calidad

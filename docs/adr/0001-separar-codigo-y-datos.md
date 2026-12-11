@@ -1,6 +1,6 @@
 # ADR-0001 · Separar código y datos; datos reales fuera del repositorio
 
-Estado: aceptada · Fecha: 07-12-2026
+Estado: aceptada · Fecha: 07-12-2026 · El mecanismo de guardado fue reemplazado por ADR-0003 (11-12-2026); la separación de código y datos sigue vigente
 
 ## Contexto
 El artefacto es un único HTML que contiene estilos, lógica y el estado completo en un bloque `<script type="application/json" id="state">`. El estado incluye datos personales y resultados de concursos de personas identificadas. Versionar ese archivo en GitHub replicaría esos datos fuera del control institucional y en todo el historial de git, del que no se pueden borrar con facilidad.

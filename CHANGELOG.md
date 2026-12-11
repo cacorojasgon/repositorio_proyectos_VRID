@@ -1,5 +1,33 @@
 # Cambios
 
+## 0.3.0 · 11-12-2026
+
+Consolida el seguimiento de postulaciones y la cartera de proyectos adjudicados en una sola herramienta (ADR-0003). Detalle y evidencia en `docs/AUDITORIA-CARTERA-2026-12-11.md`.
+
+### Cambiado
+- Un registro por proyecto en todo el ciclo: postulación, resultado, ejecución y cierre. Marcar «Adjudicado» lo lleva a la cartera con fase «Por iniciar».
+- Datos en la base compartida del entorno de artefactos, un documento por registro, en lugar del estado JSON dentro del HTML publicado. Desaparecen los borradores locales y los conflictos de publicación (A1, A2).
+- Acciones de seguimiento y compromisos de sesión unificados en «Tareas», cada una en su propio documento (C3).
+- Roles: «Beneficiaria secundaria» pasa a «Beneficiaria asociada».
+
+### Agregado
+- Control de edición concurrente y edición bloqueada hasta que la base responde o si el acceso es de solo lectura (C1, C2).
+- Historial de cambios con autoría por identificador de persona (M8, C5).
+- Ficha del proyecto con etapas del ciclo, repostulación vinculada, tareas, obligaciones, alertas, bitácora y cambios.
+- Vistas: listas de espera con posición vigente, cartera en ejecución, obligaciones, alertas y riesgos, bitácora, sesiones DGI–DITT, convocatorias y requisitos.
+- Resumen con indicadores de postulación y de ejecución (fichas M5 a M7).
+- Migración de ambas herramientas (`scripts/migrar.mjs`) con detección de repostulaciones.
+- Compilación para publicar sin datos de demostración (`npm run build:publicar`).
+
+### Corregido
+- Posiciones activadas de la lista de espera como dato de la convocatoria, no regla fija en el código (C7).
+- Eliminación sin `confirm()` y bloqueada si el proyecto tiene registros asociados (C10).
+- Línea de tiempo con rango calculado desde los datos (C12).
+
+### Eliminado
+- Dato de sexo de quien dirige el proyecto (C4).
+- `scripts/extract.mjs` y el bloque `id="state"`: ya no se publican datos dentro del HTML.
+
 ## 0.2.0 · 07-12-2026
 
 Primera versión en repositorio, a partir del artefacto con datos al 03-12-2026. Detalle y evidencia en `docs/AUDITORIA-2026-12-07.md`.

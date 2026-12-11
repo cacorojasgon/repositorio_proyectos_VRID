@@ -1,54 +1,192 @@
-# Modelo de datos
+# Modelo de datos (versión 3)
 
-El estado es un objeto JSON con cuatro claves. Las reglas ejecutables están en `src/reglas.js` (`validarEstado`).
+Las reglas ejecutables están en `src/reglas.js` (`SCHEMA`, `erroresRegistro`, `validarConjunto`). Esta tabla se generó desde ese esquema; ante diferencias, manda el código.
+
+## Almacenamiento
+
+Base compartida del entorno de artefactos, una colección por entidad y un documento por registro (ADR-0003). El identificador del documento es el `id` del registro: 1 a 60 caracteres `[A-Za-z0-9_-]`, único dentro de su colección. Los proyectos usan el código de la agencia cuando existe y es único; si no, un identificador generado.
+
+Cada documento guardado lleva además:
+
+| Campo | Contenido |
+|---|---|
+| actualizado | Fecha y hora ISO de la última escritura; base del control de edición concurrente |
+| autorId | Identificador de la persona que escribió (no su nombre) |
+
+La colección `historial` registra cada creación, edición (con los campos cambiados), eliminación e importación: `t`, `autorId`, `col`, `doc`, `accion`, `resumen`.
+
+## Formato de importación y exportación
 
 ```
-{ "conv": [Convocatoria], "proy": [Postulacion], "acc": [Accion], "upd": "AAAA-MM-DD" }
+{ "version": 3, "convocatorias": [...], "proyectos": [...], "tareas": [...], "obligaciones": [...],
+  "alertas": [...], "riesgos": [...], "bitacora": [...], "sesiones": [...] }
 ```
 
-Identificadores (`id`): texto de 1 a 40 caracteres `[A-Za-z0-9_-]`, únicos en todo el estado. Fechas: `AAAA-MM-DD` o vacío. Numéricos: número no negativo o `""`. Textos cortos hasta 200 caracteres; títulos, observaciones, descripciones y notas hasta 2.000.
+Importar agrega o reemplaza por `id` y no borra lo que no viene en el archivo. Un archivo con errores no se importa.
 
-## Convocatoria (`conv`)
-| Campo | Tipo | Descripción |
-|---|---|---|
-| id | id | |
-| nombre | texto | Ej.: «FONIS 2026» |
-| agencia, instrumento, periodo | texto | |
-| resolucion | texto | Resolución de fallo, vacía si está pendiente |
-| cierre | fecha | Cierre de postulación |
-| adjTotal, leTotal | número | Totales del concurso (no solo UNAB) |
-| corte | número | Nota de corte de referencia |
-| nota | texto largo | Notas sobre la convocatoria |
+## convocatorias · convocatoria
 
-## Postulación (`proy`)
-| Campo | Tipo | Descripción |
-|---|---|---|
-| id | id | |
-| conv | id | Debe existir en `conv` |
-| folio | texto | Folio de la agencia |
-| ir | texto | Investigador/a responsable (dato personal) |
-| titulo | texto largo | |
-| rol | enum | Beneficiaria principal · Beneficiaria secundaria · Colaboradora · Sin información |
-| revisora | texto | Persona de la DGI a cargo de la revisión (dato personal) |
-| envio | fecha | Envío a la agencia |
-| estado | enum | Adjudicado · Lista de espera · No adjudicado · En evaluación · No enviada |
-| posLE | entero ≥ 1 o vacío | Posición en lista de espera |
-| nota | número | Nota final |
-| monto | número | Monto adjudicado en pesos |
-| ranking | texto | Ej.: «General 3» |
-| entidades | texto largo | Entidades beneficiarias separadas por «;» |
-| obs | texto largo | Observaciones internas: no incluir datos de terceros innecesarios |
+| Campo | Etiqueta | Tipo | Obligatorio |
+|---|---|---|---|
+| nombre | Nombre | texto (hasta 300) | Sí |
+| instrumento | Instrumento | IDeA I+D · IT · TA · FONIS · Otros | Sí |
+| agencia | Agencia / subdirección | texto (hasta 300) |  |
+| periodo | Período de seguimiento | texto (hasta 300) |  |
+| cierre | Cierre de postulación | fecha AAAA-MM-DD |  |
+| resolucion | Resolución de fallo | texto (hasta 300) |  |
+| adjTotal | Adjudicados (total concurso) | entero ≥ 0 |  |
+| leTotal | Lista de espera (total concurso) | entero ≥ 0 |  |
+| activadosLE | Posiciones de lista de espera ya activadas | entero ≥ 0 |  |
+| corte | Nota de corte | número ≥ 0 |  |
+| bases | Bases y actos administrativos | texto largo (hasta 4000) |  |
+| requisitos | Requisitos (una línea por requisito: «Tema: descripción») | texto largo (hasta 4000) |  |
+| notaLE | Notas sobre la lista de espera | texto largo (hasta 4000) |  |
+| nota | Notas | texto largo (hasta 4000) |  |
 
-## Acción de seguimiento (`acc`)
-| Campo | Tipo | Descripción |
-|---|---|---|
-| id | id | |
-| proy | id | Debe existir en `proy` |
-| tipo | enum | Ver `ALLT` en `reglas.js` |
-| desc | texto largo | Gestión concreta y resultado esperado |
-| resp | texto | Responsable |
-| fecha | fecha | Fecha de compromiso |
-| estado | enum | Pendiente · En curso · Completada |
+## proyectos · proyecto o postulación
+
+| Campo | Etiqueta | Tipo | Obligatorio |
+|---|---|---|---|
+| Sección «Postulación» | | | |
+| codigo | Código o folio de la agencia | texto (hasta 300) |  |
+| conv | Convocatoria | id de convocatorias | Sí |
+| titulo | Título | texto largo (hasta 4000) | Sí |
+| responsable | Investigador/a responsable o director/a | texto (hasta 300) |  |
+| rol | Rol UNAB | Beneficiaria principal · Beneficiaria asociada · Colaboradora · Sin información | Sí |
+| entidades | Entidades beneficiarias | texto largo (hasta 4000) |  |
+| region | Región sede | texto (hasta 300) |  |
+| revisora | Revisora DGI | texto (hasta 300) |  |
+| envio | Fecha de envío a la agencia | fecha AAAA-MM-DD |  |
+| antecedente | Postulación anterior (repostulación de) | id de proyectos |  |
+| Sección «Resultado» | | | |
+| estado | Resultado | En preparación · En evaluación · No enviada · No adjudicado · Lista de espera · Adjudicado | Sí |
+| nota | Nota final | número ≥ 0 |  |
+| ranking | Ranking | texto (hasta 300) |  |
+| posLE | Posición en lista de espera (original) | entero ≥ 0 |  |
+| origenLE | Adjudicado por activación de lista de espera | verdadero o falso |  |
+| repostulacion | Postulación a la convocatoria siguiente | Por confirmar · Sí postuló · No postuló · No aplica |  |
+| Sección «Ejecución» | | | |
+| rexAdj | Resolución de adjudicación | texto (hasta 300) |  |
+| monto | Monto adjudicado ($) | número ≥ 0 |  |
+| dur | Duración (meses) | entero ≥ 0 |  |
+| cuotas | Cuotas | texto (hasta 300) |  |
+| fuente | Fuente de financiamiento | texto (hasta 300) |  |
+| area | Área S&C | texto (hasta 300) |  |
+| fase | Fase de ejecución | Por iniciar · Vigente · En cierre · Cerrado · Término anticipado · Situación especial · Sin información |  |
+| sc | Situación en S&C | Normal · En alerta · Término anticipado · Sin registro en S&C UNAB |  |
+| termino | Fecha oficial de término | fecha AAAA-MM-DD |  |
+| nuevaTermino | Nueva fecha de término aprobada | fecha AAAA-MM-DD |  |
+| actoTermino | Acto que aprueba la nueva fecha | texto (hasta 300) |  |
+| informeFinal | Informe final registrado | Sin dato · Sí · No |  |
+| ejecutivo | Ejecutivo/a de la agencia | texto (hasta 300) |  |
+| estadoDGI | Estado de gestión DGI | texto (hasta 300) |  |
+| Sección «Observaciones» | | | |
+| obs | Observaciones | texto largo (hasta 4000) |  |
+
+## tareas · tarea o compromiso
+
+| Campo | Etiqueta | Tipo | Obligatorio |
+|---|---|---|---|
+| proyecto | Proyecto | id de proyectos o CARTERA (toda la cartera) | Sí |
+| tipo | Tipo | Formalización · Apoyo a la adjudicación · Acompañamiento lista de espera · Apoyo a reformulación · Acompañamiento · Seguimiento de evaluación · Análisis de causa de no envío · Compromiso de sesión · Otra | Sí |
+| desc | Descripción | texto largo (hasta 4000) | Sí |
+| unidad | Unidad | DGI · DITT · DGI y DITT · Director/a de proyecto · Otra |  |
+| resp | Responsable | texto (hasta 300) |  |
+| fecha | Fecha compromiso | fecha AAAA-MM-DD |  |
+| estado | Estado | Pendiente · En curso · Completada | Sí |
+| sesion | Sesión de origen (no se edita en el formulario) | id de sesiones |  |
+
+## obligaciones · obligación
+
+| Campo | Etiqueta | Tipo | Obligatorio |
+|---|---|---|---|
+| proyecto | Proyecto | id de proyectos o CARTERA (toda la cartera) | Sí |
+| obligacion | Obligación | texto largo (hasta 4000) | Sí |
+| fecha | Fecha límite | fecha AAAA-MM-DD | Sí |
+| responsable | Responsable | texto (hasta 300) |  |
+| fuente | Fuente normativa | texto (hasta 300) |  |
+| estado | Estado | Pendiente · En curso · Realizado · Vencido | Sí |
+
+## alertas · alerta
+
+| Campo | Etiqueta | Tipo | Obligatorio |
+|---|---|---|---|
+| proyecto | Proyecto | id de proyectos o CARTERA (toda la cartera) | Sí |
+| alerta | Alerta | texto largo (hasta 4000) | Sí |
+| nivel | Prioridad | Alta · Media · Baja | Sí |
+| responsable | Responsable | texto (hasta 300) |  |
+| fecha | Fecha de revisión | fecha AAAA-MM-DD |  |
+| estado | Estado | Abierta · En gestión · Cerrada | Sí |
+
+## riesgos · riesgo
+
+| Campo | Etiqueta | Tipo | Obligatorio |
+|---|---|---|---|
+| proyecto | Alcance | id de proyectos o CARTERA (toda la cartera) | Sí |
+| riesgo | Riesgo | texto largo (hasta 4000) | Sí |
+| probabilidad | Probabilidad | Alta · Media · Baja | Sí |
+| impacto | Impacto | Alto · Medio · Bajo | Sí |
+| mitigacion | Medida de mitigación | texto largo (hasta 4000) |  |
+| responsable | Responsable | texto (hasta 300) |  |
+| fecha | Fecha de revisión | fecha AAAA-MM-DD |  |
+| estado | Estado | Activo · Mitigado · Cerrado | Sí |
+
+## bitacora · registro de bitácora
+
+| Campo | Etiqueta | Tipo | Obligatorio |
+|---|---|---|---|
+| proyecto | Proyecto | id de proyectos | Sí |
+| tipo | Tipo de gestión | Solicitud de prórroga · Transferencia de cuota · Modificación presupuestaria · Cambio de equipo o director/a · Informe técnico · Rendición de cuentas · Garantía · Comité de ética o bioseguridad · Reformulación · Término o cierre · Continuidad del trabajo con el equipo · Comunicación o activación ANID · Búsqueda de financiamiento alternativo · Otro | Sí |
+| fecha | Fecha | fecha AAAA-MM-DD | Sí |
+| descripcion | Comentario | texto largo (hasta 4000) | Sí |
+| estado | Estado | Abierto · En trámite ANID · Resuelto | Sí |
+| responsable | Responsable | texto (hasta 300) |  |
+
+## sesiones · sesión mensual
+
+| Campo | Etiqueta | Tipo | Obligatorio |
+|---|---|---|---|
+| mes | Mes | mes AAAA-MM | Sí |
+| fecha | Fecha de la reunión | fecha AAAA-MM-DD |  |
+| participantes | Participantes | texto (hasta 300) |  |
+| temas | Temas revisados | texto largo (hasta 4000) |  |
+| comentarios | Comentarios | texto largo (hasta 4000) |  |
+
+## Reglas que impiden guardar o importar
+
+Identificador inválido o repetido; campo obligatorio vacío; tipo incorrecto; texto sobre el límite; valor fuera de la lista; referencia a un registro inexistente (la bitácora no admite CARTERA); un proyecto no puede ser repostulación de sí mismo; la nueva fecha de término no puede ser anterior a la oficial.
 
 ## Avisos de calidad (no bloquean)
-Lista de espera sin posición; posición o monto incompatibles con el estado; adjudicado sin monto; sin nota final; resultado sin fecha de envío; beneficiaria principal con resultado sin folio; observación que sugiere no envío; posición mayor que el total de la lista; folio repetido; acciones abiertas sin responsable o sin fecha.
+
+- Postulación: lista de espera sin posición; posición incompatible con el resultado; resultado sin fecha de envío o sin código de la agencia (beneficiaria principal); observación que sugiere no envío; posición mayor que el total de la lista; código repetido; monto sin adjudicación.
+- Ejecución: adjudicado sin monto (principal) o sin fase; en ejecución sin fecha oficial de término; plazo terminado con fase «Vigente»; nueva fecha de término sin acto que la apruebe; en ejecución sin obligaciones registradas.
+- Seguimiento: tareas abiertas sin responsable o sin fecha; obligaciones pendientes sin responsable.
+
+## Cálculos
+
+| Cálculo | Regla |
+|---|---|
+| Término vigente | Nueva fecha de término si existe; si no, la oficial |
+| Inicio estimado | Término oficial menos la duración en meses |
+| Posición vigente en lista de espera | Posición original menos las posiciones ya activadas de la convocatoria (mínimo 1) |
+| Tasa de adjudicación | Adjudicadas / postulaciones con resultado (adjudicadas, en lista de espera y no adjudicadas); excluye no enviadas, en preparación y en evaluación |
+| Situación de ejecución | Solo adjudicados: UNAB asociada o colaboradora; término anticipado; en alerta S&C; cerrado; por iniciar; en cierre (plazo cumplido o fase en cierre); término próximo (120 días o menos); normal |
+| Obligación con plazo superado | Fecha límite anterior a hoy y estado distinto de «Realizado» |
+
+## Correspondencia con las herramientas anteriores
+
+| Antes | Ahora |
+|---|---|
+| Postulaciones: `conv`, `proy`, `acc` | `convocatorias`, `proyectos`, `tareas` |
+| Postulaciones: `folio`, `ir` | `codigo`, `responsable` |
+| Postulaciones: rol «Beneficiaria secundaria» | «Beneficiaria asociada» |
+| Cartera: catálogo en el código (`P_BASE`, `WL`) y colección `cartera` de sobrescrituras | `proyectos` (todo en la base) |
+| Cartera: `code`, `dir`, `rex`, `cat`, `extra` | `codigo`, `responsable`, `rexAdj`, `fase`, `obs` |
+| Cartera: `rol` Principal / Asociada | Beneficiaria principal / Beneficiaria asociada |
+| Cartera: nota como texto «4,09» | número 4.09 |
+| Cartera: `sexo` | No se migra (sin finalidad en la herramienta) |
+| Cartera: `proyectos` (ejecutivo, estado DGI) | campos `ejecutivo` y `estadoDGI` del proyecto |
+| Cartera: `listaespera` (comentarios) | `bitacora`; su campo «postulación» pasa a `repostulacion` del proyecto |
+| Cartera: `seguimiento` con arreglo de compromisos | `sesiones` y una `tarea` por compromiso, con `sesion` |
+| Cartera: «Registrado por» en texto libre | `autorId` automático; el texto anterior se conserva en la descripción |
+| Cartera: `REQS`, `WL_NOTES` y la regla fija de posiciones activadas | `requisitos`, `notaLE` y `activadosLE` de la convocatoria |
