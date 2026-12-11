@@ -5,7 +5,7 @@
   "description": "Seguimiento de proyectos I+D con participación UNAB: postulación, resultado, listas de espera, ejecución, obligaciones y coordinación DGI–DITT.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": "22.x"
   },
   "scripts": {
     "build": "node scripts/build.mjs data/ejemplo.json dist/index.html",
