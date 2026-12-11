@@ -80,7 +80,7 @@ Servicios (equipo «UNAB projects» en Vercel):
 5. En Clerk: activar el ingreso con Microsoft o correo y, si el plan lo permite, restringir el registro a @unab.cl. Para dar edición a una persona, agregar en sus metadatos públicos `{"rol": "editor"}`.
 6. Volver a desplegar. Con la base vacía, una persona editora importa `data/privado/consolidado.json` desde «Datos e historial».
 
-Sin la clave pública de Clerk la compilación falla. Sin `DATABASE_URL` o `CLERK_SECRET_KEY`, la API responde 503 con el motivo.
+Si la integración se conectó con un prefijo (por ejemplo `STORAGE_DATABASE_URL`), se reconoce igual; también se acepta `POSTGRES_URL`. Sin la clave pública de Clerk la compilación falla e indica el entorno de Vercel y los nombres de las variables de Clerk que sí ve, nunca sus valores. Sin `DATABASE_URL` o `CLERK_SECRET_KEY`, la API responde 503 con el motivo.
 
 Para desarrollar sin servicios externos:
 

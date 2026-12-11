@@ -1,10 +1,11 @@
 // Identidad con Clerk: verificación del token de sesión y datos básicos de la persona.
 import { createClerkClient, verifyToken } from '@clerk/backend';
+import { variable } from './entorno.mjs';
 
 const CACHE_MS = 60000;
 
 export function identidadClerk(env) {
-  const secretKey = env.CLERK_SECRET_KEY;
+  const secretKey = variable(env, 'CLERK_SECRET_KEY');
   if (!secretKey) throw new Error('Falta CLERK_SECRET_KEY: conecta Clerk al proyecto en Vercel.');
   const clerk = createClerkClient({ secretKey });
   // Orígenes desde los que se aceptan sesiones: los declarados, o los dominios del propio despliegue en Vercel.

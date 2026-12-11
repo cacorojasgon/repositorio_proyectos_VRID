@@ -2,12 +2,13 @@
 import { crearNucleo, configAcceso } from '../servidor/nucleo.mjs';
 import { baseNeon } from '../servidor/neon.mjs';
 import { identidadClerk } from '../servidor/clerk.mjs';
+import { variable } from '../servidor/entorno.mjs';
 
 let manejar = null;
 function nucleo() {
   if (!manejar) {
     const id = identidadClerk(process.env);
-    manejar = crearNucleo({ db: baseNeon(process.env.DATABASE_URL), autenticar: id.autenticar, perfiles: id.perfiles, acceso: configAcceso(process.env) });
+    manejar = crearNucleo({ db: baseNeon(variable(process.env, 'DATABASE_URL', 'POSTGRES_URL')), autenticar: id.autenticar, perfiles: id.perfiles, acceso: configAcceso(process.env) });
   }
   return manejar;
 }

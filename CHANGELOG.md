@@ -1,5 +1,11 @@
 # Cambios
 
+## [Sin publicar]
+
+### Corregido
+- Las variables de Clerk y Neon se reconocen aunque la integración de Vercel las haya creado con prefijo; se acepta `POSTGRES_URL` como alternativa a `DATABASE_URL`.
+- El error de compilación por falta de la clave pública de Clerk muestra el entorno de Vercel y los nombres (no los valores) de las variables de Clerk disponibles.
+
 ## 0.4.0 · 11-12-2026
 
 Despliegue propio en Vercel con datos compartidos (ADR-0004). La herramienta sigue funcionando como artefacto y en modo local.

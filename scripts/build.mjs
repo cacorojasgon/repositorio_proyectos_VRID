@@ -3,12 +3,13 @@
 //  - Con un archivo de datos, lo incrusta como demostración: solo se muestra en modo local.
 //  - --sin-demo: la página parte vacía (artefacto con datos reales en la base compartida).
 //  - --servidor: despliegue propio (Vercel). Requiere la clave pública de Clerk en
-//    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY o CLERK_PUBLISHABLE_KEY; agrega una política de seguridad
+//    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY o CLERK_PUBLISHABLE_KEY (con o sin prefijo); agrega una política de seguridad
 //    de contenido que solo admite la API propia y el dominio de Clerk.
 //  - --pruebas-servidor: como --servidor, con identidad simulada (solo para pruebas locales).
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { cargarReglas } from './reglas-node.mjs';
+import { variable, nombresPresentes } from '../servidor/entorno.mjs';
 
 const raiz = resolve(dirname(new URL(import.meta.url).pathname), '..');
 const banderas = process.argv.slice(2).filter(a => a.startsWith('--') && a !== '--sin-demo');
@@ -27,9 +28,14 @@ if (arg !== '--sin-demo') {
 
 let config = null, csp = '';
 if (banderas.includes('--servidor')) {
-  const pk = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || process.env.CLERK_PUBLISHABLE_KEY || '';
+  const pk = variable(process.env, 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', 'CLERK_PUBLISHABLE_KEY');
   const m = pk.match(/^pk_(test|live)_(.+)$/);
-  if (!m) falla('Falta la clave pública de Clerk (NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY). Conecta Clerk al proyecto en Vercel.');
+  if (!m) {
+    const vistas = nombresPresentes(process.env, 'CLERK');
+    falla((pk ? 'La clave pública de Clerk no empieza con pk_test_ ni pk_live_.' : 'Falta la clave pública de Clerk (NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY).') +
+      ` Entorno de Vercel: ${process.env.VERCEL_ENV || 'local'}. Variables con CLERK disponibles en la compilación: ${vistas.length ? vistas.join(', ') : 'ninguna'}.` +
+      ' Conecta Clerk al proyecto en Vercel para este entorno y vuelve a desplegar.');
+  }
   const host = Buffer.from(m[2], 'base64').toString('utf8').replace(/\$$/, '');
   if (!/^[a-z0-9.-]+$/i.test(host)) falla('La clave pública de Clerk no tiene el formato esperado.');
   config = { api: '/api', clerk: { publishableKey: pk, host, version: process.env.CLERK_JS_VERSION || '6' } };

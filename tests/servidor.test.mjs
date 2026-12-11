@@ -94,3 +94,13 @@ test('perfiles y rutas inexistentes', async () => {
   assert.deepEqual((await llamar('POST', '/perfiles', { cuerpo: { ids: ['a', 'b'] } })).cuerpo, { a: { name: 'Persona a' }, b: { name: 'Persona b' } });
   assert.equal((await llamar('GET', '/nada')).estado, 404);
 });
+
+test('variables de entorno: nombre exacto, con prefijo de integración y diagnóstico solo con nombres', async () => {
+  const { variable, nombresPresentes } = await import('../servidor/entorno.mjs');
+  assert.equal(variable({ DATABASE_URL: 'a', STORAGE_DATABASE_URL: 'b' }, 'DATABASE_URL'), 'a');
+  assert.equal(variable({ STORAGE_DATABASE_URL: 'b' }, 'DATABASE_URL', 'POSTGRES_URL'), 'b');
+  assert.equal(variable({ POSTGRES_URL: 'c' }, 'DATABASE_URL', 'POSTGRES_URL'), 'c');
+  assert.equal(variable({ X_NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: 'pk' }, 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', 'CLERK_PUBLISHABLE_KEY'), 'pk');
+  assert.equal(variable({ OTRA: 'z', DATABASE_URL: '' }, 'DATABASE_URL'), '');
+  assert.deepEqual(nombresPresentes({ CLERK_SECRET_KEY: 's', B_CLERK_X: 'v', VACIA_CLERK: '', OTRA: 'o' }, 'CLERK'), ['B_CLERK_X', 'CLERK_SECRET_KEY']);
+});
