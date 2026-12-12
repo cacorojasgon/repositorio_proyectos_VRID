@@ -25,8 +25,8 @@ before(async () => {
 after(async () => { await browser?.close(); await srv?.cerrar(); rmSync(dir, { recursive: true, force: true }); });
 
 // Clerk simulado: clerk-js exige ui.ClerkUI para montar formularios, como la versión real.
-const CLERK_JS = `window.Clerk = { user: null, async load(o) { this.ui = o && o.ui && o.ui.ClerkUI; },
-  mountSignIn(n) { if (!this.ui) throw new Error('componentes no disponibles'); n.innerHTML = '<form id="clerk-signin">Formulario</form>'; },
+const CLERK_JS = `window.Clerk = { user: null, async load(o) { this.ui = o && o.ui && o.ui.ClerkUI; this.idioma = o && o.localization && o.localization.locale; },
+  mountSignIn(n) { if (!this.ui) throw new Error('componentes no disponibles'); n.innerHTML = '<form id="clerk-signin" lang="' + this.idioma + '">Formulario</form>'; },
   mountUserButton() {} };`;
 const CLERK_UI = 'window.__internal_ClerkUICtor = class { static version = "1.0.0"; };';
 
@@ -41,9 +41,10 @@ async function abrir(rutas) {
   return { page, errores, pedidos };
 }
 
-test('sin sesión carga clerk-js y ui desde la instancia y muestra el formulario de ingreso', async () => {
+test('sin sesión carga clerk-js y ui desde la instancia y muestra el formulario de ingreso en español', async () => {
   const { page, errores, pedidos } = await abrir(u => u.includes('/clerk-js@') ? CLERK_JS : u.includes('/ui@') ? CLERK_UI : '');
   await page.waitForSelector('#clerk-signin');
+  assert.equal(await page.getAttribute('#clerk-signin', 'lang'), 'es-MX');
   assert.equal(await page.textContent('#connText'), 'Ingresa con tu cuenta para ver los datos');
   assert.ok(pedidos.some(u => u.endsWith('/npm/@clerk/clerk-js@6/dist/clerk.browser.js')));
   assert.ok(pedidos.some(u => u.endsWith('/npm/@clerk/ui@1/dist/ui.browser.js')));

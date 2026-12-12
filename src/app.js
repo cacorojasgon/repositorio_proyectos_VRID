@@ -548,7 +548,7 @@ async function iniciarServidor(cfg) {
   let token;
   if (cfg.pruebas) token = async () => window.__TOKEN_PRUEBA__ || 'prueba:u-prueba';
   else {
-    try { clerk = await cargarClerk(cfg); await clerk.load({ telemetry: false, ui: { ClerkUI: window.__internal_ClerkUICtor } }); }
+    try { clerk = await cargarClerk(cfg); await clerk.load({ telemetry: false, ui: { ClerkUI: window.__internal_ClerkUICtor }, ...(cfg.clerk.localization ? { localization: cfg.clerk.localization } : {}) }); }
     catch (e) { $('#main').innerHTML = `<div class="banner">${esc(e.message)}</div>`; return; }
     if (!clerk.user) { ST.mode = 'sin-sesion'; renderAhora(); return; }
     const caja = document.createElement('div'); caja.className = 'cuenta'; $('.topbar').appendChild(caja); clerk.mountUserButton(caja);

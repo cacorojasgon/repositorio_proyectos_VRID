@@ -5,6 +5,10 @@
 ### Corregido
 - El formulario de ingreso no aparecía: la página carga ahora también el paquete de formularios de Clerk (`@clerk/ui`) y lo entrega al cliente. La versión se puede fijar con `CLERK_UI_VERSION` (por omisión, 1).
 - Si el formulario de ingreso no puede mostrarse, la página lo informa en lugar de quedar en blanco.
+- La política de seguridad admite el script de protección contra bots de Clerk (`cdn.protect.clerk.com`).
+
+### Cambiado
+- El formulario de ingreso se muestra en español (traducción es-MX de Clerk, incluida en la página al compilar).
 
 ## 0.5.0 · 11-12-2026
 
