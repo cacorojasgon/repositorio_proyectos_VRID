@@ -463,7 +463,7 @@ function render() { if (pend) return; pend = true; requestAnimationFrame(() => {
 function renderAhora() {
   const v = vistaActual(), main = $('#main');
   const ae = document.activeElement, aid = ae && ae.id && main.contains(ae) ? ae.id : null, selr = aid && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null;
-  if (ST.mode === 'sin-sesion') { vistaIngreso(); setConn(); return; }
+  if (ST.mode === 'sin-sesion') { setConn(); vistaIngreso(); return; }
   $('#nav').innerHTML = VISTAS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ''}>${l}</a>`).join('') + '<p class="navnote">Fuentes: plataforma de Seguimiento y Control ANID, bases y resoluciones de cada concurso, registros DGI y DITT.</p>';
   main.innerHTML = (ST.error ? `<div class="banner">${esc(ST.error)}</div>` : '') + VIEWFN[v]();
   if (aid) { const el = document.getElementById(aid); if (el) { el.focus(); if (selr && el.setSelectionRange) try { el.setSelectionRange(selr[0], selr[1]); } catch (e) { /* tipo sin selección */ } } }
@@ -520,22 +520,35 @@ let clerk = null;
 function vistaIngreso() {
   $('#nav').innerHTML = '';
   if (!$('#ingreso')) $('#main').innerHTML = '<h2>Ingresar</h2><p class="lede">Esta herramienta contiene información interna de proyectos. Ingresa con tu cuenta institucional.</p><div id="ingreso"></div>';
-  if (clerk && !$('#ingreso').childElementCount) clerk.mountSignIn($('#ingreso'), { forceRedirectUrl: location.href, signUpForceRedirectUrl: location.href });
+  if (clerk && !$('#ingreso').childElementCount) {
+    try { clerk.mountSignIn($('#ingreso'), { forceRedirectUrl: location.href, signUpForceRedirectUrl: location.href }); }
+    catch (e) { console.error('[ingreso]', e); $('#ingreso').innerHTML = '<div class="banner">No fue posible mostrar el formulario de ingreso. Recarga la página; si persiste, avisa a quien administra la herramienta.</div>'; }
+  }
 }
-function cargarClerk(cfg) {
+// Clerk se publica en dos paquetes: clerk-js (sesión) y ui (formularios). Ambos se sirven desde el dominio de Clerk
+// de la instancia y se cargan en paralelo; los formularios se entregan a clerk.load como ui.ClerkUI.
+function cargarScript(src, pk) {
   return new Promise((ok, mal) => {
     const sc = document.createElement('script');
-    sc.src = `https://${cfg.clerk.host}/npm/@clerk/clerk-js@${cfg.clerk.version}/dist/clerk.browser.js`;
-    sc.crossOrigin = 'anonymous'; sc.async = true; sc.dataset.clerkPublishableKey = cfg.clerk.publishableKey;
-    sc.onload = () => ok(window.Clerk); sc.onerror = () => mal(new Error('No fue posible cargar el servicio de identidad.'));
+    sc.src = src; sc.crossOrigin = 'anonymous'; sc.async = true; sc.dataset.clerkPublishableKey = pk;
+    sc.onload = () => ok(); sc.onerror = () => mal(new Error('No fue posible cargar el servicio de identidad.'));
     document.head.appendChild(sc);
   });
+}
+async function cargarClerk(cfg) {
+  const c = cfg.clerk, base = `https://${c.host}/npm/@clerk`;
+  await Promise.all([
+    cargarScript(`${base}/clerk-js@${c.version}/dist/clerk.browser.js`, c.publishableKey),
+    cargarScript(`${base}/ui@${c.uiVersion || '1'}/dist/ui.browser.js`, c.publishableKey)
+  ]);
+  if (!window.Clerk || !window.__internal_ClerkUICtor) throw new Error('No fue posible cargar el servicio de identidad.');
+  return window.Clerk;
 }
 async function iniciarServidor(cfg) {
   let token;
   if (cfg.pruebas) token = async () => window.__TOKEN_PRUEBA__ || 'prueba:u-prueba';
   else {
-    try { clerk = await cargarClerk(cfg); await clerk.load({ telemetry: false }); }
+    try { clerk = await cargarClerk(cfg); await clerk.load({ telemetry: false, ui: { ClerkUI: window.__internal_ClerkUICtor } }); }
     catch (e) { $('#main').innerHTML = `<div class="banner">${esc(e.message)}</div>`; return; }
     if (!clerk.user) { ST.mode = 'sin-sesion'; renderAhora(); return; }
     const caja = document.createElement('div'); caja.className = 'cuenta'; $('.topbar').appendChild(caja); clerk.mountUserButton(caja);

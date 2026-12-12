@@ -55,7 +55,7 @@ if (servidor) {
   }
   const host = Buffer.from(m[2], 'base64').toString('utf8').replace(/\$$/, '');
   if (!/^[a-z0-9.-]+$/i.test(host)) falla('La clave pública de Clerk no tiene el formato esperado.');
-  config = { api: '/api', clerk: { publishableKey: pk, host, version: process.env.CLERK_JS_VERSION || '6' } };
+  config = { api: '/api', clerk: { publishableKey: pk, host, version: process.env.CLERK_JS_VERSION || '6', uiVersion: process.env.CLERK_UI_VERSION || '1' } };
   csp = [`default-src 'none'`, `script-src 'unsafe-inline' https://${host} https://challenges.cloudflare.com`, `style-src 'unsafe-inline'`,
     `img-src 'self' data: blob: https://img.clerk.com`, `connect-src 'self' https://${host}`, `frame-src https://challenges.cloudflare.com`,
     `worker-src 'self' blob:`, `font-src 'self' data:`, `base-uri 'none'`, `form-action 'self'`].join('; ');

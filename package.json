@@ -1,6 +1,6 @@
 {
   "name": "seguimiento-id-unab",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "Seguimiento de proyectos I+D con participación UNAB: postulación, resultado, listas de espera, ejecución, obligaciones y coordinación DGI–DITT.",
   "type": "module",
@@ -17,7 +17,7 @@
     "migrar": "node scripts/migrar.mjs",
     "test:reglas": "node --test tests/reglas.test.mjs",
     "test": "node --test tests/reglas.test.mjs tests/servidor.test.mjs",
-    "test:e2e": "node --test tests/e2e.test.mjs tests/e2e-servidor.test.mjs",
+    "test:e2e": "node --test tests/e2e.test.mjs tests/e2e-servidor.test.mjs tests/e2e-clerk.test.mjs",
     "check": "npm run validate && npm test && npm run build && npm run build:publicar && npm run build:pruebas && npm run test:e2e"
   },
   "devDependencies": {

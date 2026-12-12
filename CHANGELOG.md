@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.5.1 · 12-12-2026
+
+### Corregido
+- El formulario de ingreso no aparecía: la página carga ahora también el paquete de formularios de Clerk (`@clerk/ui`) y lo entrega al cliente. La versión se puede fijar con `CLERK_UI_VERSION` (por omisión, 1).
+- Si el formulario de ingreso no puede mostrarse, la página lo informa en lugar de quedar en blanco.
+
 ## 0.5.0 · 11-12-2026
 
 ### Agregado
