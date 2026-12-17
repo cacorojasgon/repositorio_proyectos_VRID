@@ -72,7 +72,11 @@ POSTULADOS = [
               'Título del Proyecto': 'Intervención ficticia en atención primaria de salud', 'Investigador encargado': 'Núñez, Sara'}),
     fila_p(**{'ESTADO': 'POSTULADO', 'Adjudicación (Si / No)': 'PENDIENTE', 'Año postulación': 2026, 'Nombre de concurso': 'FONIS',
               'Título del Proyecto': 'Intervención ficticia en atención primaria de salud', 'Investigador encargado': 'Núñez, Sara'}),
+    # 8) Sin código en la planilla; el listado de la agencia lo resuelve.
+    fila_p(**{'ESTADO': 'NO ADJUDICADO', 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2098, 'Nombre de concurso': 'FONDEF IDEA',
+              'Título del Proyecto': 'Proyecto ficticio sin código en la planilla', 'Investigador encargado': 'Bravo, Inés'}),
 ]
+LISTADO = 'codigo,responsable\nID99I10009,ines bravo\nID99I10001,otra persona\n'
 ADJUDICADOS = [
     fila_a(**{'Título del Proyecto': 'Prototipo ficticio de sensor para pruebas', 'Folio/Código Proyecto': 'ID99I10001', 'Vigente (SI/NO)': 'Si',
               'Año postulación': 2024, 'Total aporte institución $': 100000000, 'Aporte contraparte publica pecuniario $': 20000000,
@@ -98,7 +102,10 @@ class Conversor(unittest.TestCase):
         cls.val = os.path.join(cls.dir, 'validado.json')
         with open(cls.val, 'w', encoding='utf-8') as f: json.dump(VALIDADO, f)
         cls.sal = os.path.join(cls.dir, 'salida')
-        cls.res = subprocess.run([sys.executable, CONVERSOR, '--planilla', cls.xlsx, '--validado', cls.val, '--salida', cls.sal, '--hoy', '2026-12-17'],
+        cls.cod = os.path.join(cls.dir, 'codigos.csv')
+        with open(cls.cod, 'w', encoding='utf-8') as f: f.write(LISTADO)
+        cls.res = subprocess.run([sys.executable, CONVERSOR, '--planilla', cls.xlsx, '--validado', cls.val, '--codigos', cls.cod,
+                                  '--salida', cls.sal, '--hoy', '2026-12-17'],
                                  capture_output=True, text=True)
         cls.D = json.loads(leer(os.path.join(cls.sal, 'conjunto-completo.json'))) if cls.res.returncode == 0 else None
         cls.I = json.loads(leer(os.path.join(cls.sal, 'carga-masiva-importar.json'))) if cls.res.returncode == 0 else None
@@ -177,6 +184,13 @@ class Conversor(unittest.TestCase):
         self.assertFalse(any(p['id'] == 'PDC-PRUEBA-001' for p in I3['proyectos']))
         K = json.loads(leer(os.path.join(sal3, 'conciliacion.json')))
         self.assertTrue(any(c['codigo'] == 'PDC-PRUEBA-001' and 'estado' in c['detalle'] for c in K['conflictos']))
+
+    def test_listado_asigna_codigo_sin_cambiar_identificador(self):
+        p = next(q for q in self.D['proyectos'] if q['titulo'] == 'Proyecto ficticio sin código en la planilla')
+        self.assertEqual(p['codigo'], 'ID99I10009'); self.assertTrue(p['id'].startswith('pl-'))
+        K = json.loads(leer(os.path.join(self.sal, 'conciliacion.json')))
+        self.assertTrue(any(f['codigo'] == 'ID99I10001' and f['motivo'].startswith('Postulante del listado') for f in K['fusiones']))
+        self.assertEqual(self.P['ID99I10001']['responsable'], 'Ana Pérez')  # el listado no cambia al responsable
 
 if __name__ == '__main__':
     unittest.main()

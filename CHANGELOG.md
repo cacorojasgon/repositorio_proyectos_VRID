@@ -4,6 +4,7 @@
 
 ### Agregado
 - Carga masiva desde la planilla de proyectos (`scripts/planilla/convertir.py`): convierte las filas SPR y PDC, prioriza el conjunto validado y la hoja Adjudicados, deduplica, enlaza repostulaciones, valida con `src/reglas.js` y genera un libro de revisión con las decisiones y los casos por verificar.
+  Acepta un listado de códigos de la agencia (`--codigos`) para completar códigos faltantes sin cambiar identificadores.
   Reconoce los proyectos ya cargados (identificador estable), no sobrescribe sus valores y el archivo a importar lleva solo los registros nuevos o con cambios.
 - Pruebas del conversor con datos ficticios (`npm run test:planilla`), también en la integración continua.
 

@@ -26,6 +26,7 @@ ap_ = argparse.ArgumentParser(description='Carga masiva desde la planilla de pro
 ap_.add_argument('--planilla', required=True, help='Libro Excel con las hojas Postulados y Adjudicados')
 ap_.add_argument('--validado', help='JSON validado que prevalece (consolidado o exportación de la herramienta)')
 ap_.add_argument('--salida', required=True, help='Carpeta de salida (fuera del control de versiones)')
+ap_.add_argument('--codigos', help='CSV con columnas codigo,responsable (por ejemplo, el listado de carpetas de postulación de la agencia)')
 ap_.add_argument('--hoy', default=dt.date.today().isoformat(), help='Fecha de referencia AAAA-MM-DD')
 ap_.add_argument('--sin-informe', action='store_true', help='No generar el libro de revisión')
 ARGS = ap_.parse_args()
@@ -193,6 +194,7 @@ for g in regs:
     if g['ck']: por[g['ck']].append(g)
 def sim(a, b): return difflib.SequenceMatcher(None, a, b).ratio()
 codigo_repetido = []
+codigo_listado = []
 PREF = {'ID': 'FONDEF IDEA', 'IT': 'FONDEF INVESTIGACION TECNOLOGICA', 'TA': 'FONDEF TECNOLOGIAS AVANZADA', 'SA': 'FONIS'}
 def calza(g):
     m = re.match(r'^(ID|IT|SA|TA)(\d\d)', g['codigo'].upper())
@@ -208,6 +210,37 @@ for k, L in por.items():
             filas=f"{L[0]['fila']} (conserva el código), {x['fila']} (queda sin código)", diferencias='título distinto', conserva='ambos registros'))
         x['codigo'] = ''; x['ck'] = ''
 fusiones += codigo_repetido
+
+# ---------- Listado de códigos de la agencia (opcional) ----------
+# Asigna el código a una fila sin código cuando hay una sola candidata: mismo concurso, año compatible con el
+# código y mismo apellido. El identificador de la fila no cambia (sigue siendo el de la planilla), para que una
+# base ya cargada la reconozca. Si el postulante del listado no coincide con el responsable, solo se informa.
+listado = []
+def apell(nm): return {w for w in clave(nm).split() if len(w) > 3}
+if ARGS.codigos:
+    import csv
+    with open(ARGS.codigos, encoding='utf-8-sig') as f:
+        listado = [dict(codigo=txt(r.get('codigo')).upper(), responsable=txt(r.get('responsable'))) for r in csv.DictReader(f) if txt(r.get('codigo'))]
+    presentes = {g['ck']: g for g in regs if g['ck']}
+    for L in {x['codigo']: x for x in listado}.values():
+        k = codkey(L['codigo']); g = presentes.get(k)
+        if g:
+            if not (apell(L['responsable']) & apell(g['responsable'])):
+                codigo_listado.append(dict(motivo='Postulante del listado distinto del responsable registrado', codigo=L['codigo'], titulo=g['titulo'][:120],
+                    filas=str(g['fila']), diferencias=f"listado «{L['responsable']}» / planilla «{g['responsable'] or 'sin dato'}»", conserva='código y responsable de la planilla'))
+            continue
+        m = re.match(r'^(ID|IT|SA|TA)(\d\d)', L['codigo'])
+        if not m: continue
+        yy = 2000 + int(m[2])
+        cand = [g for g in regs if not g['ck'] and g['concurso'][0] == PREF[m[1]] and g['anioPost'] in (yy, yy - 1) and apell(L['responsable']) & apell(g['responsable'])]
+        if len(cand) == 1:
+            g = cand[0]; g['codigo'] = L['codigo']; g['ck'] = k; g['codigo_listado'] = True
+            codigo_listado.append(dict(motivo='Código asignado desde el listado de la agencia', codigo=L['codigo'], titulo=g['titulo'][:120], filas=str(g['fila']),
+                diferencias=f"listado «{L['responsable']}» / planilla «{g['responsable']}»", conserva='fila de la planilla con el código del listado'))
+        else:
+            codigo_listado.append(dict(motivo='Código del listado sin fila asignable', codigo=L['codigo'], titulo='', filas=', '.join(str(g['fila']) for g in cand),
+                diferencias=f"listado «{L['responsable']}»; {len(cand)} candidatas", conserva='sin cambios'))
+fusiones += codigo_listado
 regs = [g for g in regs if not g.get('_borrar')]
 por = collections.defaultdict(list)
 for g in regs:
@@ -344,7 +377,7 @@ nuevos, coinc = [], []
 def nuevo_id(g):
     """Identificador estable: el código, o un resumen de título, año, concurso, institución y responsable.
     No depende del conjunto validado, para que una nueva corrida reconozca lo que ya se importó."""
-    if g['codigo'] and re.fullmatch(r'[A-Za-z0-9_-]{1,60}', g['codigo']) and g['codigo'] not in usados and g['codigo'] not in otros_codigos(g):
+    if g['codigo'] and not g.get('codigo_listado') and re.fullmatch(r'[A-Za-z0-9_-]{1,60}', g['codigo']) and g['codigo'] not in usados and g['codigo'] not in otros_codigos(g):
         usados.add(g['codigo']); return g['codigo']
     h = hashlib.sha1(f"{g['tk']}|{g['anioPost']}|{g['concurso'][0]}|{g['inst']}|{g['responsable']}".encode()).hexdigest()[:10]
     i = f"pl-{h}"; n = 2

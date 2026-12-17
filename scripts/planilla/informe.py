@@ -42,6 +42,8 @@ for c in K['coinc']:
     if c['via'] not in ('código', 'título', 'identificador'):
         por_verificar.append(dict(id=c['id'], motivo=f"Emparejado con el consolidado por {c['via']}.", filas=c['filas'], titulo=next(p['titulo'] for p in P if p['id'] == c['id'])[:150]))
 for f in K['fusiones']:
+    if f['motivo'].startswith(('Código asignado', 'Código del listado sin fila')):
+        por_verificar.append(dict(id=f['codigo'], motivo=f"{f['motivo']} ({f['diferencias']}).", filas=f['filas'], titulo=f['titulo']))
     if f['motivo'].startswith('Código repetido'):
         por_verificar.append(dict(id=f['codigo'], motivo=f"Código repetido en dos proyectos distintos (filas {f['filas']}).", filas=f['filas'], titulo=f['titulo']))
 
@@ -69,6 +71,7 @@ T = [
  '· Con el consolidado: por código (tolerando confusiones I/1 y O/0), luego por título (también el título abreviado del consolidado) y, dentro de la misma convocatoria, por responsable. Cada registro del consolidado se empareja una sola vez.',
  '· Dentro de la planilla: el mismo código con el mismo año y un título equivalente se fusiona. Si el código se repite en proyectos distintos, lo conserva la fila que calza con el concurso y el año, y la otra queda sin código.',
  '· Un mismo título en años distintos se registra como repostulación: el campo «Postulación anterior» enlaza ambas.',
+ '· Si se entrega un listado de códigos de la agencia (por ejemplo, las carpetas de postulación), se asigna el código a la única fila sin código del mismo concurso, año y apellido; si el postulante del listado no coincide con el responsable registrado, solo se informa (suele ser otra persona del equipo quien postula en la plataforma).',
  '',
  'Equivalencias',
  '· Estado: Registro/Postulado con adjudicación «Sí», Adjudicado, En ejecución, En formalización y Aprobada con observaciones → Adjudicado. No adjudicado, Suspendido o adjudicación «No» → No adjudicado. No postulado → No enviada. Postulado con adjudicación pendiente → En evaluación. Pendiente → En preparación.',
@@ -85,7 +88,7 @@ T = [
  f"· Validación con las reglas de la herramienta al {K['hoy']}: 0 errores; los avisos de calidad están en la hoja Avisos.",
  f"· Consistencia: {consist}.",
  '',
- 'Hojas: Por verificar, Decisiones, Consolidado, Nuevos, Duplicados, Convocatorias, Avisos.',
+ 'Hojas: Por verificar, Decisiones, Consolidado, Nuevos, Códigos y duplicados, Convocatorias, Avisos.',
  '',
  'Documento de uso interno. Contiene información de proyectos y personas: no compartir fuera del equipo DGI–DITT.']
 for t in T: lee.append([t])
@@ -103,7 +106,7 @@ hoja(wb, 'Consolidado', K['coinc'] + [dict(id=x['id'], via='sin fila en la plani
 hoja(wb, 'Nuevos', [dict(x, conv=convs[x['conv']]['nombre']) for x in K['nuevos']],
      [('id', 'Registro', 16), ('filas', 'Filas Postulados', 10), ('adjudicados', 'Fila Adjudicados', 10), ('codigo', 'Código', 14), ('conv', 'Convocatoria', 34),
       ('titulo', 'Título', 60), ('rol', 'Rol UNAB', 20), ('estado_x', 'Estado planilla', 16), ('adj_x', 'Adjudicación planilla', 14), ('estado', 'Estado cargado', 15), ('fase', 'Fase', 13), ('monto', 'Monto ($)', 14)])
-hoja(wb, 'Duplicados', K['fusiones'], [('motivo', 'Caso', 34), ('codigo', 'Código', 14), ('titulo', 'Título', 60), ('filas', 'Filas', 30), ('diferencias', 'Diferencias', 30), ('conserva', 'Se conserva', 22)])
+hoja(wb, 'Códigos y duplicados', K['fusiones'], [('motivo', 'Caso', 34), ('codigo', 'Código', 14), ('titulo', 'Título', 60), ('filas', 'Filas', 30), ('diferencias', 'Diferencias', 30), ('conserva', 'Se conserva', 22)])
 cnt = collections.Counter(p['conv'] for p in P)
 hoja(wb, 'Convocatorias', [dict(c, n=cnt[c['id']], origen='consolidado' if c['id'] not in {x['id'] for x in K['convs']} else 'nueva') for c in D['convocatorias']],
      [('id', 'Id', 40), ('nombre', 'Nombre', 50), ('instrumento', 'Instrumento', 12), ('agencia', 'Agencia', 22), ('n', 'Proyectos', 10), ('origen', 'Origen', 12), ('nota', 'Nota', 60)])

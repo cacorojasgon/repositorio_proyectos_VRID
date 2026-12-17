@@ -84,7 +84,7 @@ La planilla de proyectos (hojas Postulados y Adjudicados) se convierte en un arc
 python3 scripts/planilla/convertir.py --planilla data/privado/planilla.xlsx --validado data/privado/consolidado.json --salida data/privado/carga
 ```
 
-Requiere Python 3 con las dependencias de `scripts/planilla/requirements.txt`. Para no perder ediciones hechas en la herramienta, use como `--validado` una exportación JSON reciente en lugar del consolidado original.
+Requiere Python 3 con las dependencias de `scripts/planilla/requirements.txt`. Con `--codigos data/privado/codigos.csv` (columnas `codigo,responsable`, por ejemplo el listado de carpetas de postulación de la agencia) asigna el código a las filas que no lo tienen cuando hay una sola candidata del mismo concurso, año y apellido, e informa los códigos cuyo postulante no coincide con el responsable registrado. Para no perder ediciones hechas en la herramienta, use como `--validado` una exportación JSON reciente en lugar del consolidado original.
 
 - Incluye las filas SPR y las PDC (SINE/SPR = «No aplica»); deja fuera las SINE.
 - Prioridad: el conjunto validado prevalece; luego, la hoja Adjudicados; por último, Postulados. Un proyecto que figura en Adjudicados queda adjudicado.
