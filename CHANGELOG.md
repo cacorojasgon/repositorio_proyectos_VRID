@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.6.0 · 17-12-2026
+
+### Agregado
+- Carga masiva desde la planilla de proyectos (`scripts/planilla/convertir.py`): convierte las filas SPR y PDC, prioriza el conjunto validado y la hoja Adjudicados, deduplica, enlaza repostulaciones, valida con `src/reglas.js` y genera un libro de revisión con las decisiones y los casos por verificar.
+- Pruebas del conversor con datos ficticios (`npm run test:planilla`), también en la integración continua.
+
+### Cambiado
+- La integración continua rechaza archivos Excel versionados, igual que los CSV.
+
 ## 0.5.1 · 12-12-2026
 
 ### Corregido

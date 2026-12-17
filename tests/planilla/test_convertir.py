@@ -1,0 +1,147 @@
+"""Pruebas del conversor de la planilla de proyectos, con datos ficticios.
+Requiere Python 3 con pandas y openpyxl (scripts/planilla/requirements.txt) y Node 22.
+Uso: npm run test:planilla"""
+import json, os, shutil, subprocess, sys, tempfile, unittest
+from openpyxl import Workbook
+
+RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+CONVERSOR = os.path.join(RAIZ, 'scripts', 'planilla', 'convertir.py')
+
+def leer(ruta):
+    with open(ruta, encoding='utf-8') as f: return f.read()
+
+COL_P = ['ESTADO', 'CARPETA', 'PROCESO', 'SINE / SPR', 'Código RESOL', 'Gestor Tecnológico', 'Año postulación',
+         'Fundamental / Aplicada / Fomento', 'Nacional / Internacional', 'Público / Privado', 'Institución_Tipo', 'Institución_Subtipo',
+         'Nombre Institución', 'Alcance DITT', 'Nombre de concurso', 'Adjudicación (Si / No)', 'Año adjudicación', 'Tecnología del portafolio',
+         'OC / SGL', 'Código SGL', 'Fecha de suscripción del convenio', 'Fecha inicio', 'Fecha término', 'Nombre ejecutivo UNAB',
+         'Fechas entrega informes / productos', 'Título del Proyecto', 'Folio / Código Proyecto', 'Investigador encargado', 'RUT', 'DV',
+         'Rol en el proyecto', 'Género (m/f)', 'Facultad', 'Centro/Instituto', 'Sede', 'Otras instituciones participantes',
+         'Área del Conocimiento', 'ODS', 'Total aporte institución (Subsidio que llega a UNAB) $', 'Aporte pecuniario UNAB al proyecto $',
+         'Aporte No pecuniario UNAB al proyecto $', 'Aporte contraparte publica pecuniario al proyecto (incluido subsidio ANID a terceros) $',
+         'Aporte contraparte publica no pecuniaria al proyecto $', 'Aporte contraparte privada pecuniario al proyecto $',
+         'Aporte contraparte privada no pecuniaria al proyecto $', 'Aporte contraparte tercer sector pecuniario al proyecto $',
+         'Aporte contraparte tercer sector no pecuniaria al proyecto $', 'TOTAL Proyecto']
+COL_A = ['', 'Título del Proyecto', 'Folio/Código Proyecto', 'N° CARPETA', 'SINE / SPR', 'Código RESOL', 'Código SGL', 'Nacional / Internacional',
+         'Público / Privado', 'Fundamental / Aplicada', 'Institución', 'Institución_Tipo', 'Institución_Subtipo', 'Programa ', 'Concurso',
+         'Investigador encargado', 'RUT', 'DV', 'Rol en el proyecto', 'Género (m/f)', 'Facultad', 'Centro/Instituto', 'Sede', 'Año postulación',
+         'Año adjudicación', 'Vigente (SI/NO)', 'Fecha de suscripción del convenio', 'Fecha inicio', 'Fecha término',
+         'Otras instituciones participantes', 'Área del Conocimiento', 'ODS', 'Total aporte institución $', 'Aporte pecuniario UNAB  $',
+         'Aporte No pecuniario UNAB  $', 'Aporte contraparte publica pecuniario $', 'Aporte contraparte publica no pecuniaria $',
+         'Aporte contraparte privada pecuniario $', 'Aporte contraparte privada no pecuniaria $', 'Aporte contraparte tercer sector pecuniario $',
+         'Aporte contraparte tercer sector no pecuniaria $', 'MONTO Adjudicado Reporte', 'Observaciones', 'Fecha Reporte']
+
+def fila_p(**k):
+    base = {'ESTADO': 'REGISTRO', 'PROCESO': 'PUSH', 'SINE / SPR': 'SPR', 'Código RESOL': 'S/I', 'Gestor Tecnológico': 'XX',
+            'Nombre Institución': 'AGENCIA NACIONAL INVESTIGACION Y DESARROLLO', 'Rol en el proyecto': 'BENEFICIARIA PRINCIPAL',
+            'Sede': 'REPUBLICA', 'RUT': '11111111', 'DV': '1', 'Género (m/f)': 'f', 'TOTAL Proyecto': 0,
+            'Fundamental / Aplicada / Fomento': 'APLICADA'}
+    base.update(k); return [base.get(c) for c in COL_P]
+
+def fila_a(**k):
+    base = {'SINE / SPR': 'SPR', 'Rol en el proyecto': 'BENEFICIARIA PRINCIPAL', 'RUT': '11111111', 'DV': '1', 'Género (m/f)': 'f'}
+    base.update(k); return [base.get(c) for c in COL_A]
+
+POSTULADOS = [
+    # 1) En Adjudicados, pero Postulados dice «No adjudicado» → debe quedar Adjudicado.
+    fila_p(**{'ESTADO': 'NO ADJUDICADO', 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2024, 'Nombre de concurso': 'FONDEF IDEA',
+              'Título del Proyecto': 'Prototipo ficticio de sensor para pruebas', 'Folio / Código Proyecto': 'ID99I10001',
+              'Investigador encargado': 'Pérez, Ana', 'Total aporte institución (Subsidio que llega a UNAB) $': 100000000}),
+    # 2) Registro del conjunto validado (por código): el estado validado prevalece; la planilla completa el responsable.
+    fila_p(**{'ESTADO': 'NO ADJUDICADO', 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2025, 'Nombre de concurso': 'FONIS',
+              'Título del Proyecto': 'Estudio ficticio de adherencia', 'Folio / Código Proyecto': 'SA99I0002', 'Investigador encargado': 'Soto, Luis'}),
+    # 3) Mismo código, mismo año y mismo título → se fusiona.
+    fila_p(**{'ESTADO': 'EN EJECUCION', 'Adjudicación (Si / No)': 'SI', 'Año postulación': 2024, 'Nombre de concurso': 'FONDEF IDEA',
+              'Título del Proyecto': 'Plataforma ficticia de monitoreo', 'Folio / Código Proyecto': 'ID99I10003', 'Investigador encargado': 'Rojas, Eva',
+              'Fecha inicio': 45400, 'Fecha término': 46130}),
+    fila_p(**{'ESTADO': 'EN EJECUCION', 'Adjudicación (Si / No)': 'SI', 'Año postulación': 2024, 'Nombre de concurso': 'FONDEF IDEA',
+              'Título del Proyecto': 'Plataforma ficticia de monitoreo ', 'Folio / Código Proyecto': 'ID99I10003', 'Investigador encargado': 'Rojas, Eva'}),
+    # 4) Mismo código en proyectos distintos → se separan y uno queda sin código.
+    fila_p(**{'ESTADO': 'NO ADJUDICADO', 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2024, 'Nombre de concurso': 'FONDEF IDEA',
+              'Título del Proyecto': 'Compuesto ficticio para acuicultura', 'Folio / Código Proyecto': 'ID99I10004', 'Investigador encargado': 'Díaz, Pía'}),
+    fila_p(**{'ESTADO': 'NO ADJUDICADO', 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2024, 'Nombre de concurso': 'FONDEF IDEA',
+              'Título del Proyecto': 'Formulación ficticia dermatológica', 'Folio / Código Proyecto': 'ID99I10004', 'Investigador encargado': 'Mora, Iván'}),
+    # 5) PDC (SINE/SPR = «No aplica») se incluye.
+    fila_p(**{'ESTADO': 'EN EJECUCION', 'SINE / SPR': 'NO APLICA', 'Adjudicación (Si / No)': 'SI', 'Año postulación': 2025,
+              'Nombre de concurso': 'PDC', 'Nombre Institución': 'UNAB', 'Título del Proyecto': 'Desarrollo ficticio interno',
+              'Folio / Código Proyecto': 'PDC-PRUEBA-001', 'Investigador encargado': 'Vera, Tomás', 'Aporte pecuniario UNAB al proyecto $': 10000000}),
+    # 6) SINE se excluye.
+    fila_p(**{'ESTADO': 'REGISTRO', 'SINE / SPR': 'SINE', 'Adjudicación (Si / No)': 'SI', 'Año postulación': 2023, 'Nombre de concurso': 'NO APLICA',
+              'Título del Proyecto': 'Servicio ficticio de laboratorio', 'Investigador encargado': 'Lagos, Rut'}),
+    # 7) Repostulación: mismo título en dos años.
+    fila_p(**{'ESTADO': 'NO ADJUDICADO', 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2024, 'Nombre de concurso': 'FONIS',
+              'Título del Proyecto': 'Intervención ficticia en atención primaria de salud', 'Investigador encargado': 'Núñez, Sara'}),
+    fila_p(**{'ESTADO': 'POSTULADO', 'Adjudicación (Si / No)': 'PENDIENTE', 'Año postulación': 2026, 'Nombre de concurso': 'FONIS',
+              'Título del Proyecto': 'Intervención ficticia en atención primaria de salud', 'Investigador encargado': 'Núñez, Sara'}),
+]
+ADJUDICADOS = [
+    fila_a(**{'Título del Proyecto': 'Prototipo ficticio de sensor para pruebas', 'Folio/Código Proyecto': 'ID99I10001', 'Vigente (SI/NO)': 'Si',
+              'Año postulación': 2024, 'Total aporte institución $': 100000000, 'Aporte contraparte publica pecuniario $': 20000000,
+              'MONTO Adjudicado Reporte': 150000000}),
+]
+VALIDADO = {
+    'convocatorias': [{'id': 'fonis-2099', 'nombre': 'FONIS 2099', 'instrumento': 'FONIS'}],
+    'proyectos': [{'id': 'SA99I0002', 'codigo': 'SA99I0002', 'conv': 'fonis-2099', 'titulo': 'Estudio ficticio de adherencia',
+                   'rol': 'Beneficiaria principal', 'estado': 'Lista de espera', 'posLE': 2}],
+    'tareas': [], 'obligaciones': [], 'alertas': [], 'riesgos': [], 'bitacora': [], 'sesiones': []
+}
+
+class Conversor(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(prefix='planilla-')
+        wb = Workbook(); wb.remove(wb.active)
+        ws = wb.create_sheet('Postulados'); ws.append(COL_P)
+        for f in POSTULADOS: ws.append(f)
+        ws = wb.create_sheet('Adjudicados'); ws.append(COL_A); ws.append(['', 'titulo_proyecto', 'folio'] + [''] * (len(COL_A) - 3))
+        for f in ADJUDICADOS: ws.append(f)
+        cls.xlsx = os.path.join(cls.dir, 'planilla.xlsx'); wb.save(cls.xlsx)
+        cls.val = os.path.join(cls.dir, 'validado.json')
+        with open(cls.val, 'w', encoding='utf-8') as f: json.dump(VALIDADO, f)
+        cls.sal = os.path.join(cls.dir, 'salida')
+        cls.res = subprocess.run([sys.executable, CONVERSOR, '--planilla', cls.xlsx, '--validado', cls.val, '--salida', cls.sal, '--hoy', '2026-12-17'],
+                                 capture_output=True, text=True)
+        cls.D = json.loads(leer(os.path.join(cls.sal, 'carga-masiva-importar.json'))) if cls.res.returncode == 0 else None
+        cls.P = {p['id']: p for p in (cls.D or {}).get('proyectos', [])}
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def test_valida_sin_errores_y_genera_libro(self):
+        self.assertEqual(self.res.returncode, 0, self.res.stdout + self.res.stderr)
+        self.assertIn('0 errores', leer(os.path.join(self.sal, 'validacion.txt')))
+        self.assertTrue(os.path.exists(os.path.join(self.sal, 'carga-masiva-conciliacion.xlsx')))
+
+    def test_adjudicados_prevalece_sobre_postulados(self):
+        p = self.P['ID99I10001']
+        self.assertEqual(p['estado'], 'Adjudicado'); self.assertEqual(p['fase'], 'Vigente')
+        self.assertEqual(p['monto'], 120000000)  # subsidio a UNAB + aporte público pecuniario
+        self.assertEqual(p['conv'], 'idea-i-d-2099')  # año de la convocatoria según el código
+
+    def test_conjunto_validado_prevalece(self):
+        p = self.P['SA99I0002']
+        self.assertEqual(p['estado'], 'Lista de espera'); self.assertEqual(p['responsable'], 'Luis Soto')
+        self.assertEqual(sum(1 for q in self.D['proyectos'] if 'ficticio de adherencia' in q['titulo']), 1)
+
+    def test_duplicados_y_codigos_repetidos(self):
+        self.assertEqual(sum(1 for q in self.D['proyectos'] if q.get('codigo') == 'ID99I10003'), 1)
+        compuestos = [q for q in self.D['proyectos'] if q['titulo'] in ('Compuesto ficticio para acuicultura', 'Formulación ficticia dermatológica')]
+        self.assertEqual(len(compuestos), 2)
+        self.assertEqual(sorted(bool(q.get('codigo')) for q in compuestos), [False, True])
+
+    def test_pdc_incluido_y_sine_excluido(self):
+        self.assertEqual(self.P['PDC-PRUEBA-001']['estado'], 'Adjudicado')
+        self.assertEqual(self.P['PDC-PRUEBA-001']['monto'], 10000000)
+        self.assertFalse(any('Servicio ficticio' in q['titulo'] for q in self.D['proyectos']))
+
+    def test_repostulacion_enlazada(self):
+        L = sorted((q for q in self.D['proyectos'] if q['titulo'].startswith('Intervención ficticia')), key=lambda q: q['conv'])
+        self.assertEqual(len(L), 2); self.assertEqual(L[1].get('antecedente'), L[0]['id'])
+        self.assertEqual(L[1]['estado'], 'En evaluación')
+
+    def test_no_copia_rut_ni_genero(self):
+        txt = leer(os.path.join(self.sal, 'carga-masiva-importar.json'))
+        self.assertNotIn('11111111', txt); self.assertNotIn('Género', txt); self.assertNotIn('"rut"', txt.lower())
+
+if __name__ == '__main__':
+    unittest.main()

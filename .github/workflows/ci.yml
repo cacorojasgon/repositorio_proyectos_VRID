@@ -19,11 +19,16 @@ jobs:
           node-version: 22
       - name: Bloquear datos reales
         run: |
-          if git ls-files | grep -E '^data/privado/|\.csv$'; then
+          if git ls-files | grep -E '^data/privado/|\.csv$|\.xlsx?$'; then
             echo "::error::Hay datos reales versionados (ver ADR-0001)"; exit 1
           fi
       - run: npm ci --no-audit --no-fund
       - run: npm run validate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r scripts/planilla/requirements.txt
+      - run: npm run test:planilla
       - run: npm test
       - run: npm run build
       - run: npm run build:publicar

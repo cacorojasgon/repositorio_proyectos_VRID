@@ -76,6 +76,23 @@ El resultado queda en `data/privado/consolidado.json`, una carpeta excluida del 
 node scripts/validate.mjs data/privado/consolidado.json
 ```
 
+### Carga masiva desde la planilla de proyectos
+
+La planilla de proyectos (hojas Postulados y Adjudicados) se convierte en un archivo para «Importar JSON» con:
+
+```bash
+python3 scripts/planilla/convertir.py --planilla data/privado/planilla.xlsx --validado data/privado/consolidado.json --salida data/privado/carga
+```
+
+Requiere Python 3 con las dependencias de `scripts/planilla/requirements.txt`. Para no perder ediciones hechas en la herramienta, use como `--validado` una exportación JSON reciente en lugar del consolidado original.
+
+- Incluye las filas SPR y las PDC (SINE/SPR = «No aplica»); deja fuera las SINE.
+- Prioridad: el conjunto validado prevalece; luego, la hoja Adjudicados; por último, Postulados. Un proyecto que figura en Adjudicados queda adjudicado.
+- Cruza por código, título y responsable; fusiona filas duplicadas, separa códigos repetidos en proyectos distintos y enlaza las repostulaciones.
+- No copia RUT, dígito verificador ni género.
+
+En la carpeta de salida quedan `carga-masiva-importar.json`, el resultado de la validación y `carga-masiva-conciliacion.xlsx`, con las reglas aplicadas, cada decisión y la lista de casos por verificar antes de importar. La importación agrega o reemplaza registros por identificador y no borra ninguno.
+
 ### Otras formas de uso
 
 El mismo código también puede funcionar sin servidor:
@@ -101,6 +118,12 @@ npm run check
 
 `npm run check` valida los datos de ejemplo y ejecuta las pruebas de reglas, migración y servidor. También compila las versiones de la página y prueba la interacción en Chromium.
 
+Las pruebas del conversor de la planilla usan Python y se ejecutan aparte:
+
+```bash
+npm run test:planilla
+```
+
 Para trabajar con el servidor completo sin servicios externos:
 
 ```bash
@@ -115,7 +138,7 @@ Estructura del código:
 src/          página: plantilla, estilos, reglas de negocio, almacenamiento e interfaz
 api/          función de Vercel que atiende todas las rutas /api/*
 servidor/     API: rutas, permisos, validación, concurrencia y adaptadores de Neon y Clerk
-scripts/      compilación, validación y migración de datos
+scripts/      compilación, validación, migración y carga masiva desde la planilla
 data/         datos de ejemplo ficticios (los reales van en data/privado/, excluido)
 tests/        pruebas de reglas, migración, servidor e interacción
 docs/         guía de despliegue, modelo de datos, fichas de indicadores y decisiones de arquitectura
