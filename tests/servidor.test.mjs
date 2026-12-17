@@ -66,6 +66,16 @@ test('edición concurrente: el segundo guardado con la misma base se rechaza', a
   assert.match(final.historial[0].resumen, /Campos: obs/);
 });
 
+test('gestora DITT responsable: se guarda y se valida como texto corto', async () => {
+  const { llamar } = nucleo();
+  await importar(llamar);
+  const p = (await llamar('GET', '/datos')).cuerpo.colecciones.proyectos.find(x => x.id === 'DEMO25I01');
+  const datos = { ...p }; delete datos.id; delete datos.actualizado; delete datos.autorId;
+  assert.equal((await llamar('PUT', '/registros/proyectos/DEMO25I01', { cuerpo: { data: { ...datos, gestora: 'x'.repeat(301) }, base: p.actualizado } })).estado, 400);
+  assert.equal((await llamar('PUT', '/registros/proyectos/DEMO25I01', { cuerpo: { data: { ...datos, gestora: 'Gestora ficticia' }, base: p.actualizado } })).estado, 200);
+  assert.equal((await llamar('GET', '/datos')).cuerpo.colecciones.proyectos.find(x => x.id === 'DEMO25I01').gestora, 'Gestora ficticia');
+});
+
 test('crear valida con las reglas comunes y no pisa un registro existente', async () => {
   const { llamar } = nucleo();
   await importar(llamar);

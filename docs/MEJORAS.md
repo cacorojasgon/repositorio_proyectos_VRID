@@ -24,10 +24,11 @@ Las mejoras se ordenan por horizonte. Cada una indica el hallazgo que atiende (v
 | 2.2 | Historial de cambios por registro. | M8 | Hecho en 0.3.0 (colección `historial` con autoría). Falta derivar tiempos de ciclo. |
 | 2.3 | Filtros plegables en móvil. | B8 | Solo CSS y un botón. |
 | 2.4 | Título y período de la cabecera tomados de los datos, no fijos en el HTML. | Reutilización | Permite usar la misma página en convocatorias siguientes. |
-| 2.5 | Importación de la nómina de resultados de la agencia (CSV) con cruce por folio. | M10 | Reduce digitación y errores de transcripción. |
+| 2.5 | Importación de la nómina de resultados de la agencia (CSV) con cruce por folio. | M10 | Hecho en 0.7.0: «Carga masiva» con planilla CSV, cruce por ID o código y revisión antes de guardar. |
 | 2.6 | Verificar en el entorno de artefactos si el HTML publicado arrastra nodos inyectados. | B7 | Sin objeto desde 0.3.0: los datos ya no se guardan en el HTML. |
 | 2.7 | Generar obligaciones desde los requisitos de la convocatoria al adjudicar (una por línea de «Requisitos», con fecha a completar). | C13 | Reduce la carga inicial y el olvido de hitos. |
 | 2.8 | Vista por persona responsable: tareas y obligaciones abiertas de cada quien. | M9 | Solo lectura sobre los datos actuales. |
+| 2.9 | Conversor de la planilla de proyectos dentro de la herramienta: subir el Excel en «Carga masiva» y obtener la revisión y el archivo a importar, sin instalar Python. | Carga masiva | Reescribir `scripts/planilla/convertir.py` en JavaScript como única versión, con las mismas pruebas. |
 
 ## Horizonte 3 · Arquitectura institucional (decisión de TI y DGI)
 
@@ -106,10 +107,10 @@ Se usa como banda (a menos de 0,10 del corte; entre 0,10 y 0,50; más de 0,50), 
 |---|---|
 | Objetivo que sirve | Que el trabajo de una postulación no adjudicada no se pierda. |
 | Mecanismo supuesto | El acompañamiento después del fallo (análisis de evaluación, reformulación) aumenta la probabilidad de repostular y de adjudicar. |
-| Definición | Proyectos no adjudicados o en lista de espera con repostulación confirmada («Sí postuló») / los que tienen el dato registrado («Sí postuló» o «No postuló»). Se muestra como «x de y» para no ocultar el denominador. |
+| Definición | Proyectos no adjudicados o en lista de espera que se repostularon («Sí postuló» en la ficha, o una postulación posterior que los registra como «Postulación anterior») / todos los proyectos no adjudicados o en lista de espera. Se muestra como «x de y» para no ocultar el denominador. |
 | Nivel y uso | Outcome intermedio; diagnóstico. |
 | Contrapeso | Tasa de adjudicación de las repostulaciones (M1 aplicado al subconjunto con «Postulación anterior»). |
-| Vías de evasión y control | 1) Registrar solo los casos que repostularon → el denominador «con dato» se compara con el total de no adjudicados y en lista de espera. 2) Empujar repostulaciones sin mejora → contrapeso de adjudicación. 3) Vincular repostulaciones por título parecido sin serlo → la migración las informa para verificar y el vínculo es editable. |
+| Vías de evasión y control | 1) Registrar solo los casos que repostularon → el denominador es el total de no adjudicados y en lista de espera, no solo los que tienen el dato; una repostulación sin registrar baja el indicador en lugar de inflarlo. 2) Empujar repostulaciones sin mejora → contrapeso de adjudicación. 3) Vincular repostulaciones por título parecido sin serlo → la migración las informa para verificar y el vínculo es editable. |
 | Decisión asociada | Repostulación baja con buena nota media: revisar el acompañamiento posterior al fallo. Repostulación alta con baja adjudicación: reforzar la reformulación antes de repostular. |
 | Revisión | Por convocatoria. Señal de divergencia: sube la repostulación y baja la nota media de las repostulaciones. |
 

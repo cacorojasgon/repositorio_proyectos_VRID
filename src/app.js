@@ -75,7 +75,7 @@ function viewResumen() {
   const P = L('proyectos'), H = hoy();
   if (ST.vacio()) return `<h2>Resumen</h2><div class="panel"><h3>La base está vacía</h3><p>Para comenzar, importa el archivo consolidado que genera la migración (ver README, sección «Migrar las herramientas anteriores») o agrega una convocatoria y sus postulaciones.</p><div style="display:flex;gap:10px;flex-wrap:wrap">${btn('Importar JSON', 'data-action="importar"', 'primary')}${btn('Agregar convocatoria', 'data-action="nuevo" data-col="convocatorias"')}</div>${editable() ? '' : '<p class="note">La edición se habilita cuando la base termina de cargar y tienes permiso de escritura.</p>'}</div>`;
   const cr = R.conResultado(P), tasa = R.tasaAdjudicacion(P), mejor = R.mejorPosicionLE(P, L('convocatorias'));
-  const rep = P.filter(p => ['No adjudicado', 'Lista de espera'].includes(p.estado) && ['Sí postuló', 'No postuló'].includes(p.repostulacion));
+  const rep = R.repostulacion(P);
   const vig = P.filter(p => R.enCartera(p) && p.rol === 'Beneficiaria principal' && ['Vigente', 'Por iniciar', 'En cierre'].includes(p.fase));
   const obl = L('obligaciones');
   const venc = obl.filter(o => R.obligacionVencida(o, H)).sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -88,7 +88,7 @@ function viewResumen() {
   <p class="lede">Estado consolidado al ${fmtD(H)}: del resultado de cada postulación a la ejecución y cierre de los proyectos adjudicados.</p>
   ${ST.demo ? '<div class="banner info">Datos de demostración. No corresponden a personas ni proyectos reales.</div>' : ''}
   <h3>Postulación</h3>
-  ${stripHTML([[cr.length, 'Postulaciones con resultado de concurso'], [tasa === null ? '—' : Math.round(tasa * 100) + '%', 'Adjudicadas sobre postulaciones con resultado'], [P.filter(p => p.estado === 'Lista de espera').length, 'En lista de espera; mejor posición vigente: ' + (mejor ?? '—')], [rep.length ? rep.filter(p => p.repostulacion === 'Sí postuló').length + ' de ' + rep.length : '—', 'No adjudicadas o en espera que repostularon (con dato)']])}
+  ${stripHTML([[cr.length, 'Postulaciones con resultado de concurso'], [tasa === null ? '—' : Math.round(tasa * 100) + '%', 'Adjudicadas sobre postulaciones con resultado'], [P.filter(p => p.estado === 'Lista de espera').length, 'En lista de espera; mejor posición vigente: ' + (mejor ?? '—')], [rep.total ? rep.repostularon + ' de ' + rep.total : '—', 'No adjudicadas o en espera que se repostularon']])}
   <h3>Ejecución</h3>
   ${stripHTML([[vig.length, 'Proyectos en ejecución con UNAB como beneficiaria principal'], [mm(vig.reduce((s, p) => s + (+p.monto || 0), 0)), 'Monto adjudicado de esos proyectos'], [venc.length, 'Obligaciones con plazo superado sin registrar como realizadas'], [prox.length, 'Obligaciones que vencen en los próximos 60 días']])}
   <section class="panel"><h3>Resultado por convocatoria</h3>${barrasConvocatoria(P)}</section>
@@ -104,7 +104,7 @@ function viewResumen() {
 function filtrarPostulaciones() {
   const q = UI.q.toLowerCase();
   return L('proyectos').filter(p => (UI.conv === 'todas' || p.conv === UI.conv) && (UI.estado === 'todos' || p.estado === UI.estado) && (UI.rol === 'todos' || p.rol === UI.rol) &&
-    (!q || [p.codigo, p.titulo, p.responsable, p.entidades, p.revisora].join(' ').toLowerCase().includes(q)));
+    (!q || [p.codigo, p.titulo, p.responsable, p.entidades, p.revisora, p.gestora].join(' ').toLowerCase().includes(q)));
 }
 const sel = (id, ui, opts, todos) => `<select id="${id}" data-ui="${ui}"><option value="${todos[0]}">${todos[1]}</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${UI[ui] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
 const fila = (p, celdas) => `<tr class="click" tabindex="0" data-action="ficha" data-id="${esc(p.id)}">${celdas}</tr>`;
@@ -121,10 +121,11 @@ function viewPostulaciones() {
     <label>Resultado${sel('fEst', 'estado', R.ESTADOS.map(e => [e, e]), ['todos', 'Todos'])}</label>
     <label>Rol UNAB${sel('fRol', 'rol', R.ROLES.map(e => [e, e]), ['todos', 'Todos'])}</label>
     ${btn('Agregar postulación', 'data-action="nuevo" data-col="proyectos"', 'primary')}
+    ${btn('Carga masiva', 'data-action="carga"')}
     <button type="button" class="btn" data-action="csv" data-que="postulaciones">Exportar CSV</button>
   </div>
-  <div class="tablewrap"><table><thead><tr><th>Código</th><th>Responsable</th><th>Título</th><th>Convocatoria</th><th>Rol UNAB</th><th>Revisora</th><th>Resultado</th><th class="num">Pos. LE</th><th class="num">Nota</th><th class="num">Monto</th><th>Tareas</th></tr></thead><tbody>
-  ${P.length ? P.map(p => fila(p, `<td class="code">${esc(p.codigo || '—')}</td><td>${esc(p.responsable || '—')}</td><td class="title-cell">${esc(p.titulo)}</td><td class="nowrap">${esc(conv(p.conv).nombre)}</td><td>${esc(p.rol)}</td><td>${esc(p.revisora || '')}</td><td>${estadoChip(p)}${p.origenLE ? '<div class="small muted">Activado desde lista de espera</div>' : ''}</td><td class="num">${esc(p.posLE ?? '')}</td><td class="num">${p.nota === '' || p.nota == null ? '' : num2(p.nota)}</td><td class="num">${p.estado === 'Adjudicado' && p.monto ? money(p.monto) : ''}</td><td class="nowrap">${abiertasDe(p.id) ? `<strong>${abiertasDe(p.id)}</strong> abiertas` : '<span class="muted">—</span>'}</td>`)).join('') : '<tr><td colspan="11" class="empty">Ninguna postulación coincide con los filtros.</td></tr>'}
+  <div class="tablewrap"><table><thead><tr><th>Código</th><th>Responsable</th><th>Título</th><th>Convocatoria</th><th>Rol UNAB</th><th>Rev. DGI</th><th>Gestora DITT</th><th>Resultado</th><th class="num">Pos. LE</th><th class="num">Nota</th><th class="num">Monto</th><th>Tareas</th></tr></thead><tbody>
+  ${P.length ? P.map(p => fila(p, `<td class="code">${esc(p.codigo || '—')}</td><td>${esc(p.responsable || '—')}</td><td class="title-cell">${esc(p.titulo)}</td><td class="nowrap">${esc(conv(p.conv).nombre)}</td><td>${esc(p.rol)}</td><td>${esc(p.revisora || '')}</td><td>${esc(p.gestora || '')}</td><td>${estadoChip(p)}${p.origenLE ? '<div class="small muted">Activado desde lista de espera</div>' : ''}</td><td class="num">${esc(p.posLE ?? '')}</td><td class="num">${p.nota === '' || p.nota == null ? '' : num2(p.nota)}</td><td class="num">${p.estado === 'Adjudicado' && p.monto ? money(p.monto) : ''}</td><td class="nowrap">${abiertasDe(p.id) ? `<strong>${abiertasDe(p.id)}</strong> abiertas` : '<span class="muted">—</span>'}</td>`)).join('') : '<tr><td colspan="11" class="empty">Ninguna postulación coincide con los filtros.</td></tr>'}
   </tbody></table></div><p class="note">${P.length} registros.</p>`;
 }
 
@@ -312,7 +313,7 @@ function pasos(p) {
 }
 function hechos(p) {
   const c = conv(p.conv); const deriv = L('proyectos').filter(x => x.antecedente === p.id);
-  const F = [['Convocatoria', esc(c.nombre)], ['Rol UNAB', esc(p.rol)], ['Responsable', esc(p.responsable || '—')], ['Entidades', esc(p.entidades || '—')], ['Región', esc(p.region || '—')], ['Revisora DGI', esc(p.revisora || '—')],
+  const F = [['Convocatoria', esc(c.nombre)], ['Rol UNAB', esc(p.rol)], ['Responsable', esc(p.responsable || '—')], ['Entidades', esc(p.entidades || '—')], ['Región', esc(p.region || '—')], ['Revisora DGI', esc(p.revisora || '—')], ['Gestora DITT responsable', esc(p.gestora || '—')],
     ['Nota final', num2(p.nota)], ['Ranking', esc(p.ranking || '—')], ['Posición LE', p.posLE != null && p.posLE !== '' ? esc(p.posLE) + (p.estado === 'Lista de espera' ? ' (vigente ' + esc(R.posVigente(p, c)) + ')' : '') : '—']];
   if (R.enCartera(p)) F.push(['Resolución', esc(p.rexAdj || c.resolucion || '—')], ['Monto adjudicado', money(p.monto)], ['Duración', p.dur ? p.dur + ' meses' : '—'], ['Cuotas', esc(p.cuotas || '—')], ['Fuente', esc(p.fuente || '—')],
     ['Inicio estimado', fmtD(R.inicioEstimado(p))], ['Término oficial', fmtD(p.termino)], ['Nueva fecha de término', p.nuevaTermino ? fmtD(p.nuevaTermino) + (p.actoTermino ? `<div class="small muted">${esc(p.actoTermino)}</div>` : '') : 'Sin modificación'],
@@ -428,11 +429,11 @@ function csv(que) {
   const n = v => v === '' || v == null ? '' : String(v).replace('.', ',');
   const P = que === 'cartera' ? L('proyectos').filter(R.enCartera) : filtrarPostulaciones();
   const H = que === 'cartera'
-    ? ['Código', 'Convocatoria', 'Instrumento', 'Título', 'Rol UNAB', 'Director/a', 'Entidades', 'Monto', 'Duración', 'Fase', 'Situación S&C', 'Término oficial', 'Nueva fecha de término', 'Informe final', 'Obligaciones pendientes', 'Tareas abiertas']
-    : ['Código', 'Convocatoria', 'Título', 'Responsable', 'Rol UNAB', 'Revisora DGI', 'Resultado', 'Posición LE', 'Nota', 'Ranking', 'Monto', 'Envío', 'Repostulación', 'Tareas abiertas', 'Observaciones'];
+    ? ['ID', 'Código', 'Convocatoria', 'Instrumento', 'Título', 'Rol UNAB', 'Director/a', 'Entidades', 'Monto', 'Duración', 'Fase', 'Situación S&C', 'Término oficial', 'Nueva fecha de término', 'Informe final', 'Obligaciones pendientes', 'Tareas abiertas']
+    : ['ID', 'Código', 'Convocatoria', 'Título', 'Responsable', 'Rol UNAB', 'Revisora DGI', 'Gestora DITT', 'Resultado', 'Posición LE', 'Nota', 'Ranking', 'Monto', 'Envío', 'Repostulación', 'Tareas abiertas', 'Observaciones'];
   const rows = P.map(p => que === 'cartera'
-    ? [p.codigo, conv(p.conv).nombre, conv(p.conv).instrumento, p.titulo, p.rol, p.responsable, p.entidades, p.monto, p.dur, p.fase, p.sc, p.termino, p.nuevaTermino, p.informeFinal, L('obligaciones').filter(o => o.proyecto === p.id && o.estado !== 'Realizado').length, abiertasDe(p.id)]
-    : [p.codigo, conv(p.conv).nombre, p.titulo, p.responsable, p.rol, p.revisora, p.estado, p.posLE, n(p.nota), p.ranking, p.monto, p.envio, p.repostulacion, abiertasDe(p.id), p.obs]);
+    ? [p.id, p.codigo, conv(p.conv).nombre, conv(p.conv).instrumento, p.titulo, p.rol, p.responsable, p.entidades, p.monto, p.dur, p.fase, p.sc, p.termino, p.nuevaTermino, p.informeFinal, L('obligaciones').filter(o => o.proyecto === p.id && o.estado !== 'Realizado').length, abiertasDe(p.id)]
+    : [p.id, p.codigo, conv(p.conv).nombre, p.titulo, p.responsable, p.rol, p.revisora, p.gestora, p.estado, p.posLE, n(p.nota), p.ranking, p.monto, p.envio, p.repostulacion, abiertasDe(p.id), p.obs]);
   return '﻿' + [H].concat(rows).map(r => r.map(R.celdaCSV).join(';')).join('\r\n');
 }
 async function importar(file) {
@@ -447,6 +448,57 @@ async function importar(file) {
   dlg.showModal();
   const ok = $('#bImpOk');
   if (ok) ok.onclick = async () => { ok.disabled = true; ok.textContent = 'Importando…'; const r = await ST.importar(D, (i, t) => { ok.textContent = `Importando ${i} de ${t}…`; }); dlg.close(); toast(r.ok ? `${r.n} registros importados` : r.motivo, 7000); };
+}
+
+/* ---------- Carga masiva ---------- */
+const URL_CONVERSOR = 'https://github.com/cacorojasgon/repositorio_proyectos_VRID#carga-masiva-desde-la-planilla-de-proyectos';
+function cargaMasiva() {
+  const dlg = $('#dlg'); dlg._volver = document.activeElement;
+  const n = filtrarPostulaciones().length;
+  dlg.innerHTML = `<div class="dlg-head"><h3 id="dlgTitle">Carga masiva</h3><button type="button" class="btn sm x" data-action="cerrar-form">Cerrar</button></div>
+  <div class="dlg-body">
+  <h4>Planilla CSV</h4>
+  <p class="small" style="margin-top:0">Para correcciones, resoluciones de adjudicación o postulaciones nuevas.</p>
+  <ol class="small">
+    <li>Descarga la plantilla: trae las ${n} postulaciones del filtro actual, con su ID. Para una resolución, filtra antes por convocatoria.</li>
+    <li>Edítala en Excel y guárdala como CSV. Puedes borrar las columnas que no cambias; una celda vacía no cambia nada y «(borrar)» vacía el campo.</li>
+    <li>Sin ID, la fila se busca por código de la agencia; si no existe, se agrega como postulación nueva (requiere título, convocatoria, rol UNAB y resultado).</li>
+    <li>Antes de guardar verás cada cambio y los errores, si los hay.</li>
+  </ol>
+  <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn" data-action="csv" data-que="postulaciones">Descargar plantilla</button><button type="button" class="btn primary" data-action="elegir-csv">Cargar planilla CSV</button></div>
+  <h4 style="margin-top:18px">Archivo JSON</h4>
+  <p class="small" style="margin-top:0">Respaldo o carga desde la planilla de proyectos. Agrega o reemplaza registros completos por su identificador; no borra los demás. Es el archivo que genera el conversor de la planilla de proyectos (ver README).</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn" data-action="importar">Importar JSON</button><a class="btn" href="${URL_CONVERSOR}" target="_blank" rel="noopener noreferrer">Instrucciones del conversor</a></div>
+  <p class="note">El conversor se ejecuta en un computador con Python; las instrucciones se abren en una pestaña nueva.</p>
+  </div>`;
+  dlg.showModal();
+}
+async function cargarCSV(file) {
+  if (file.size > 5e6) { toast('El archivo supera 5 MB'); return; }
+  const D = { convocatorias: L('convocatorias'), proyectos: L('proyectos') };
+  const nuevoId = (codigo, usados) => { const c = String(codigo || '').toUpperCase().replace(/\s+/g, ''); return R.RE_ID.test(c) && !usados.has(c) ? c : ST.uid('p'); };
+  const { errores, cambios, ignoradas, sinCambio } = R.cargaCSV(await file.text(), D, nuevoId);
+  const nuevos = cambios.filter(c => c.nuevo).length, campos = cambios.reduce((s, c) => s + c.dif.length, 0);
+  const v = x => x === '' || x == null ? '—' : esc(typeof x === 'boolean' ? (x ? 'Sí' : 'No') : typeof x === 'number' ? x.toLocaleString('es-CL') : x);
+  const det = cambios.slice(0, 60).flatMap(c => c.dif.map(d => `<tr><td class="code">${esc(c.rec.codigo || c.id)}${c.nuevo ? ' <span class="small muted">(nueva)</span>' : ''}</td><td>${esc(d.l)}</td><td>${d.k === 'conv' ? esc(conv(d.antes).nombre) : v(d.antes)}</td><td>${d.k === 'conv' ? esc(conv(d.despues).nombre) : v(d.despues)}</td></tr>`)).join('');
+  const dlg = $('#dlg'); dlg._volver = document.activeElement;
+  dlg.innerHTML = `<div class="dlg-head"><h3 id="dlgTitle">Carga masiva: revisión</h3><button type="button" class="btn sm x" data-action="cerrar-form">Cerrar</button></div>
+  <div class="dlg-body">${errores.length ? `<p><strong>No se puede cargar: ${errores.length} errores.</strong> Corrige la planilla y vuelve a cargarla; no se guardó nada.</p><ul class="small">${errores.slice(0, 20).map(e => `<li>${esc(e)}</li>`).join('')}</ul>` :
+    cambios.length ? `<p>${cambios.length - nuevos} postulaciones con cambios (${campos} campos) y ${nuevos} nuevas. ${sinCambio} filas sin cambios.</p>` : `<p>La planilla no trae cambios (${sinCambio} filas iguales a la base).</p>`}
+  ${ignoradas.length ? `<p class="small muted">Columnas ignoradas: ${esc(ignoradas.join(', '))}.</p>` : ''}
+  ${!errores.length && det ? `<div class="tablewrap"><table><thead><tr><th>Registro</th><th>Campo</th><th>Antes</th><th>Después</th></tr></thead><tbody>${det}</tbody></table></div>${cambios.length > 60 ? `<p class="note">Se muestran las primeras 60 postulaciones.</p>` : ''}` : ''}</div>
+  <div class="dlg-foot"><button type="button" class="btn" data-action="cerrar-form">Cancelar</button>${!errores.length && cambios.length ? `<button type="button" class="btn primary" id="bCsvOk">Guardar ${cambios.length} postulaciones</button>` : ''}</div>`;
+  dlg.showModal();
+  const ok = $('#bCsvOk');
+  if (ok) ok.onclick = async () => {
+    // La importación valida el archivo por sí solo: se incluyen las convocatorias y postulaciones anteriores referidas.
+    const P = cambios.map(c => c.rec), ids = new Set(P.map(p => p.id));
+    const ants = [...new Set(P.map(p => p.antecedente).filter(a => a && !ids.has(a)))].map(proy).filter(Boolean);
+    const convs = [...new Set(P.concat(ants).map(p => p.conv))].map(id => ST.get('convocatorias', id)).filter(Boolean);
+    ok.disabled = true; ok.textContent = 'Guardando…';
+    const r = await ST.importar({ convocatorias: convs, proyectos: P.concat(ants) }, (i, t) => { ok.textContent = `Guardando ${i} de ${t}…`; });
+    dlg.close(); toast(r.ok ? `${cambios.length} postulaciones actualizadas o agregadas` : r.motivo, 7000);
+  };
 }
 
 /* ---------- Render ---------- */
@@ -498,10 +550,13 @@ document.addEventListener('click', async e => {
   else if (a === 'csv') descargar(`${d.que}_${hoy()}.csv`, csv(d.que), 'text/csv');
   else if (a === 'json') descargar(`seguimiento_id_${hoy()}.json`, JSON.stringify(ST.exportar(), null, 1), 'application/json');
   else if (a === 'importar') $('#fImp').click();
+  else if (a === 'carga') cargaMasiva();
+  else if (a === 'elegir-csv') $('#fCsv').click();
 });
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'fImp') { const f = t.files[0]; t.value = ''; if (f) importar(f); return; }
+  if (t.id === 'fCsv') { const f = t.files[0]; t.value = ''; if (f) cargarCSV(f); return; }
   if (t.dataset.actionChange === 'estado-tarea') { const r = await ST.patch('tareas', t.dataset.id, { estado: t.value }); toast(r.ok ? 'Tarea actualizada' : r.motivo); return; }
   if (t.dataset.ui && t.tagName === 'SELECT') { UI[t.dataset.ui] = t.value; render(); }
 });

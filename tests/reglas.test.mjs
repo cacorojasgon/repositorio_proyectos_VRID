@@ -74,6 +74,34 @@ test('indicadores de postulación: tasa, posición vigente y repostulación', ()
   assert.equal(R.posVigente({ posLE: 3 }, { activadosLE: 9 }), 1);
   assert.equal(R.mejorPosicionLE(D.proyectos, D.convocatorias), 3);
   assert.equal(R.tasaAdjudicacion([]), null);
+  assert.equal(JSON.stringify(R.repostulacion(D.proyectos)), JSON.stringify({ total: 3, repostularon: 1 }));
+  // Una postulación posterior que la declara como anterior cuenta aunque la ficha no lo confirme.
+  assert.equal(JSON.stringify(R.repostulacion([{ id: 'a', estado: 'No adjudicado' }, { id: 'b', estado: 'Lista de espera' }, { id: 'c', estado: 'En evaluación', antecedente: 'a' }])),
+    JSON.stringify({ total: 2, repostularon: 1 }));
+});
+
+test('carga masiva por planilla CSV: actualiza por ID o código, agrega nuevas y rechaza errores', () => {
+  const D = ejemplo(); const id = (c, u) => (c && !u.has(c) ? c : 'p-nuevo');
+  const csv = '\uFEFFID;Código;Resultado;Posición LE;Nota;Gestora DITT;Tareas abiertas\r\n' +
+    'DEMO26F03;;Lista de espera;7;4,35;Gestora ficticia;3\r\n' +
+    ';DEMO26F01;;;;;\r\n' +
+    ';DEMO25F09;;;(borrar);;\r\n';
+  const r = R.cargaCSV(csv, D, id);
+  assert.equal(r.errores.length, 0, r.errores.join('; '));
+  assert.equal(r.sinCambio, 1); assert.equal(JSON.stringify(r.ignoradas), JSON.stringify(['Tareas abiertas']));
+  const a = r.cambios.find(c => c.id === 'DEMO26F03').rec;
+  assert.equal(a.estado, 'Lista de espera'); assert.equal(a.posLE, 7); assert.equal(a.nota, 4.35); assert.equal(a.gestora, 'Gestora ficticia');
+  assert.equal(r.cambios.find(c => c.id === 'DEMO25F09').rec.nota, undefined);
+  // Postulación nueva: convocatoria por nombre, fecha en formato chileno y monto con separador de miles.
+  const n = R.cargaCSV('Código,Título,Convocatoria,Rol UNAB,Resultado,Envío,Monto\nNUEVO01,Proyecto ficticio nuevo,FONIS 2026,Beneficiaria principal,adjudicado,05-03-2026,"1.250.000"\n', D, id);
+  assert.equal(n.errores.length, 0, n.errores.join('; '));
+  const p = n.cambios[0];
+  assert.ok(p.nuevo); assert.equal(p.id, 'NUEVO01'); assert.equal(p.rec.conv, 'fonis-2026'); assert.equal(p.rec.estado, 'Adjudicado');
+  assert.equal(p.rec.envio, '2026-03-05'); assert.equal(p.rec.monto, 1250000);
+  const e = R.cargaCSV('ID;Resultado;Nota\nNO-EXISTE;Adjudicado;\nDEMO26F03;Ganado;\nDEMO26F01;;cinco\n', D, id);
+  assert.equal(e.errores.length, 3); assert.equal(e.cambios.length, 0);
+  assert.match(R.cargaCSV('Título\nX\n', D, id).errores[0], /Falta la columna ID o Código/);
+  assert.match(R.cargaCSV('Código;Título\nNUEVO02;Sin convocatoria\n', D, id).errores[0], /postulación nueva sin Convocatoria, Rol UNAB, Resultado/);
 });
 
 test('fechas: suma de meses con fin de mes e inicio estimado', () => {

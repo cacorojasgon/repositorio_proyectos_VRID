@@ -18,6 +18,14 @@ No lee ni copia RUT, dígito verificador ni género.
 Uso:
   python3 scripts/planilla/convertir.py --planilla data/privado/planilla.xlsx \
       --validado data/privado/consolidado.json --salida data/privado/carga [--hoy AAAA-MM-DD]
+      [--codigos data/privado/codigos.csv] [--ajustes data/privado/ajustes.csv] [--gestoras data/privado/gestoras.csv]
+
+Ajustes (CSV fila,accion,valor,motivo; fila es la de la hoja Postulados):
+  excluir   la fila no se carga (duplicado, declarada fuera de bases, etc.)
+  incluir   valor SPR o PDC: carga una fila sin esa marca en la columna SINE / SPR
+  estado    valor: un estado de la herramienta; reemplaza el que resulta de la planilla
+  cierre    valor AAAA-MM-DD: fecha de cierre de la convocatoria de la fila, si no tiene
+Un registro ya validado solo toma el estado del ajuste si conserva el que venía de la planilla.
 """
 import argparse, os, subprocess, sys, re, json, hashlib, unicodedata, datetime as dt, collections, difflib
 import pandas as pd
@@ -27,6 +35,8 @@ ap_.add_argument('--planilla', required=True, help='Libro Excel con las hojas Po
 ap_.add_argument('--validado', help='JSON validado que prevalece (consolidado o exportación de la herramienta)')
 ap_.add_argument('--salida', required=True, help='Carpeta de salida (fuera del control de versiones)')
 ap_.add_argument('--codigos', help='CSV codigo,responsable[,responsable_unab][,titulo]: listado de la agencia; responsable es quien figura en la carpeta (puede dirigir otra institución)')
+ap_.add_argument('--ajustes', help='CSV fila,accion,valor,motivo: decisiones explícitas sobre filas de Postulados (excluir; incluir SPR o PDC; estado; cierre de la convocatoria)')
+ap_.add_argument('--gestoras', help='CSV sigla,nombre: nombre de la gestora DITT para cada sigla de la columna «Gestor Tecnológico»')
 ap_.add_argument('--hoy', default=dt.date.today().isoformat(), help='Fecha de referencia AAAA-MM-DD')
 ap_.add_argument('--sin-informe', action='store_true', help='No generar el libro de revisión')
 ARGS = ap_.parse_args()
@@ -141,11 +151,42 @@ P['fila'] = P.index + 2
 A['fila'] = A.index + 2
 A = A.iloc[1:]  # fila de nombres técnicos
 P['tipo'] = P['SINE / SPR'].map(up); A['tipo'] = A['SINE / SPR'].map(up)
+# ---------- Ajustes explícitos por fila ----------
+ESTADOS = ['En preparación', 'En evaluación', 'No enviada', 'No adjudicado', 'Lista de espera', 'Adjudicado']
+AJ = collections.defaultdict(dict)
+ajustes_log = []
+if ARGS.ajustes:
+    import csv
+    filas_ok = set(P['fila'])
+    with open(ARGS.ajustes, encoding='utf-8-sig') as f:
+        for n_, r in enumerate(csv.DictReader(f), start=2):
+            fila_, acc, val, mot = txt(r.get('fila')), txt(r.get('accion')).lower(), txt(r.get('valor')), txt(r.get('motivo'))
+            error = None
+            if not fila_.isdigit() or int(fila_) not in filas_ok: error = f"fila «{fila_}» no existe en Postulados"
+            elif acc == 'incluir' and up(val) not in ('SPR', 'PDC'): error = 'incluir requiere valor SPR o PDC'
+            elif acc == 'estado' and val not in ESTADOS: error = f"estado «{val}» no es un estado de la herramienta"
+            elif acc == 'cierre' and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', val): error = 'cierre requiere fecha AAAA-MM-DD'
+            elif acc not in ('excluir', 'incluir', 'estado', 'cierre'): error = f"acción «{acc}» no reconocida"
+            if error: sys.exit(f"Ajustes, línea {n_}: {error}.")
+            AJ[int(fila_)][acc] = up(val) if acc == 'incluir' else val
+            ajustes_log.append(dict(fila=int(fila_), accion=acc, valor=val, motivo=mot))
+for fila_, a_ in AJ.items():
+    if 'incluir' in a_: P.loc[P.fila == fila_, 'tipo'] = 'NO APLICA' if a_['incluir'] == 'PDC' else 'SPR'
 excluidas = collections.Counter(P.loc[~P.tipo.isin(['SPR', 'NO APLICA']), 'tipo'].replace('', '(vacío)'))
 P = P[P.tipo.isin(['SPR', 'NO APLICA'])].copy()
+excl_ajuste = P[P.fila.map(lambda f: 'excluir' in AJ.get(f, {}))].copy()
+if len(excl_ajuste): excluidas['excluida por ajuste'] = len(excl_ajuste)
+P = P[~P.fila.isin(excl_ajuste.fila)].copy()
 A = A[A.tipo.isin(['SPR', 'NO APLICA'])].copy()
 
 PLACE = {'SIN INFORMACION', 'NO APLICA', 'S I', ''}
+# Gestoras DITT: la planilla trae siglas; el listado da el nombre. Las siglas sin nombre se informan.
+GESTORAS = {}
+if ARGS.gestoras:
+    import csv
+    with open(ARGS.gestoras, encoding='utf-8-sig') as f:
+        GESTORAS = {clave(r.get('sigla')): txt(r.get('nombre')) for r in csv.DictReader(f) if clave(r.get('sigla')) and txt(r.get('nombre'))}
+gestoras_sin_nombre = collections.Counter()
 def tkey(v): return clave(v)
 
 # ---------- Registro base por fila de Postulados ----------
@@ -174,7 +215,7 @@ for _, r in P.iterrows():
         subsidio=num(r['Total aporte institución (Subsidio que llega a UNAB) $']), total=num(r['TOTAL Proyecto']),
         pecUNAB=num(r['Aporte pecuniario UNAB al proyecto $']),
         publico=num(r['Aporte contraparte publica pecuniario al proyecto (incluido subsidio ANID a terceros) $']),
-        filas=[int(r.fila)], notas=[]))
+        filas=[int(r.fila)], notas=[], aj_estado=AJ.get(int(r.fila), {}).get('estado'), aj_cierre=AJ.get(int(r.fila), {}).get('cierre')))
 
 # ---------- Fusión de duplicados dentro de Postulados ----------
 fusiones = []
@@ -446,11 +487,22 @@ def obs_de(g):
     partes += [f"{k}: {v}." for k, v in det if v]
     return ' '.join(partes)[:4000]
 
+def motivo_ajuste(fila, acc):
+    return next((a['motivo'] for a in ajustes_log if a['fila'] == fila and a['accion'] == acc), '') or 'ajuste explícito'
+TITULO_PROV = re.compile(r'^\(?\s*(T[IÍií]TULO NO (REGISTRADO|INFORMADO)|SIN T[IÍií]TULO)', re.I)
 def a_modelo(g):
-    est = resolver(g)
+    est = g['est_planilla'] = resolver(g)
+    if g.get('aj_estado') and g['aj_estado'] != est: est = g['aj_estado']
     p = dict(id=nuevo_id(g), conv=conv_de(g), titulo=g['titulo'] or f"Sin título (planilla, fila {g['fila']})", rol=g['rol'], estado=est)
+    if est != g['est_planilla']:
+        conflictos.append(dict(tipo='Ajuste explícito', codigo=g['codigo'] or p['id'], titulo=p['titulo'][:120],
+            detalle=f"Fila {g['fila']}: la planilla da «{g['est_planilla']}».", decision=f"{est}: {motivo_ajuste(g['fila'], 'estado')}"))
     if g['codigo']: p['codigo'] = g['codigo']
     if g['responsable']: p['responsable'] = g['responsable']
+    sg = clave(g['gestor'])
+    if sg and sg != 'PENDIENTE' and ARGS.gestoras:
+        if GESTORAS.get(sg): p['gestora'] = GESTORAS[sg]
+        else: gestoras_sin_nombre[sg] += 1
     ent = ['Universidad Andrés Bello'] if g['rol'] != 'Sin información' else []
     p['entidades'] = '; '.join(ent) if ent else None
     reg = region(g['sede'])
@@ -468,7 +520,7 @@ def a_modelo(g):
     p['obs'] = obs_de(g)
     return {k: v for k, v in p.items() if v not in (None, '')}
 
-RELLENABLES = ['responsable', 'region', 'fuente', 'monto', 'fase', 'termino', 'dur', 'codigo']
+RELLENABLES = ['responsable', 'gestora', 'region', 'fuente', 'monto', 'fase', 'termino', 'dur', 'codigo']
 def compacto(t): return re.sub(r'[^A-Z0-9]', '', sinac(up(t)))
 def apellido(n): return {w for w in clave(n).split() if len(w) > 3}
 def anio_id(c): m = re.search(r'(\d{4})', c); return m[1] if m else ''
@@ -509,6 +561,11 @@ for g in regs:
         if k in p and (m.get(k) in (None, '', 'Sin información', 'Sin dato')) and p[k] not in ('Sin información', 'Sin dato'):
             if k in ('monto', 'fase', 'termino', 'dur') and m['estado'] != 'Adjudicado': continue
             m[k] = p[k]; rell.append(f"{k} = {p[k]}")
+    if TITULO_PROV.match(m.get('titulo') or '') and g['titulo']:
+        rell.append(f"titulo = {g['titulo'][:80]}"); m['titulo'] = g['titulo']
+    if g.get('aj_estado') and m['estado'] == g['est_planilla'] and m['estado'] != g['aj_estado']:
+        rell.append(f"estado = {g['aj_estado']} (ajuste)"); m['estado'] = g['aj_estado']
+    g['conv_final'] = m['conv']
     if p.get('codigo') and m.get('codigo') and codkey(p['codigo']) != codkey(m['codigo']):
         conf.append(f"código: consolidado «{m['codigo']}» / planilla «{p['codigo']}»")
     if p['estado'] != m['estado']:
@@ -534,7 +591,8 @@ for g in regs:
 # Convocatorias con fallo en el consolidado: una postulación nueva no puede seguir «En evaluación».
 con_fallo = {c for c in convs if any(q['conv'] == c for q in cons) and all(q['estado'] not in ('En evaluación', 'En preparación') for q in cons if q['conv'] == c)}
 for g, p in pend:
-    if p['conv'] in con_fallo and p['estado'] in ('En evaluación', 'En preparación'):
+    g['conv_final'] = p['conv']
+    if p['conv'] in con_fallo and p['estado'] in ('En evaluación', 'En preparación') and not g.get('aj_estado'):
         conflictos.append(dict(tipo='Resultado inferido', codigo=p.get('codigo', p['id']), titulo=p['titulo'][:120],
             detalle=f"Fila {g['fila']}: planilla «{g['estado_x']}»; la convocatoria {p['conv']} ya tiene fallo en el consolidado y el proyecto no figura entre sus adjudicados ni en lista de espera.",
             decision='No adjudicado (verificar).'))
@@ -556,7 +614,33 @@ for tk, L in grupos.items():
     for (y0, p0), (y1, p1) in zip(L, L[1:]):
         if y1 > y0 and not p1.get('antecedente') and p1['id'] != p0['id']:
             p1['antecedente'] = p0['id']; rep += 1
+# La postulación anterior de una repostulación queda con «Sí postuló» si no tiene el dato.
+todos = {p['id']: p for p in cons + [p for _, p in nuevos]}
+for p1 in todos.values():
+    p0 = todos.get(p1.get('antecedente'))
+    if p0 and p0['estado'] in ('No adjudicado', 'Lista de espera') and p0.get('repostulacion') in (None, '', 'Por confirmar'):
+        p0['repostulacion'] = 'Sí postuló'
 
+# Fechas de cierre por ajuste: solo completan una convocatoria sin fecha.
+for g in regs:
+    if not g.get('aj_cierre') or not g.get('conv_final'): continue
+    c = convs.get(g['conv_final']) or nuevas_conv.get(g['conv_final'])
+    if not c.get('cierre'):
+        c['cierre'] = g['aj_cierre']
+        conflictos.append(dict(tipo='Ajuste explícito', codigo=c['id'], titulo=c['nombre'][:120], detalle=f"Fila {g['fila']}: convocatoria sin fecha de cierre.",
+                               decision=f"Cierre {g['aj_cierre']}: {motivo_ajuste(g['fila'], 'cierre')}"))
+    elif c['cierre'] != g['aj_cierre']:
+        conflictos.append(dict(tipo='Consolidado vs planilla', codigo=c['id'], titulo=c['nombre'][:120], detalle=f"cierre: conjunto validado «{c['cierre']}» / ajuste «{g['aj_cierre']}»",
+                               decision='Prevalece el conjunto validado.'))
+# Filas excluidas por ajuste que ya están en el conjunto validado: la importación no borra, se informan.
+for _, r in excl_ajuste.iterrows():
+    h = hashlib.sha1(f"{tkey(r['Título del Proyecto'])}|{anio(r['Año postulación'])}|{concurso(r['Nombre de concurso'])[0]}|{institucion(r['Nombre Institución'])}|{persona(r['Investigador encargado'])}".encode()).hexdigest()[:10]
+    cod = util(r['Folio / Código Proyecto'])
+    for i in (f"pl-{h}", cod):
+        if i and i in validados and i not in tomados:
+            conflictos.append(dict(tipo='Eliminar a mano', codigo=i, titulo=validados[i]['titulo'][:120],
+                detalle=f"Fila {int(r.fila)} excluida por ajuste ({motivo_ajuste(int(r.fila), 'excluir')}); el registro ya está en la base y la importación no borra.",
+                decision='Eliminarlo en la herramienta.'))
 usadas = {p['conv'] for _, p in nuevos}
 nuevas_conv = {k: v for k, v in nuevas_conv.items() if k in usadas}
 D['convocatorias'] += list(nuevas_conv.values())
@@ -580,7 +664,7 @@ json.dump(D, open(os.path.join(SAL, 'conjunto-completo.json'), 'w', encoding='ut
 ARCH = dict(cambios=sum(len(v) for v in cambia.values()), referencias=sum(len(incl[c]) - len(cambia[c]) for c in VACIO),
             nuevos_registros=sum(1 for c in VACIO for i in cambia[c] if i not in ORIG[c]))
 sin_par = [dict(id=q['id'], estado=q['estado'], titulo=q['titulo'][:150]) for q in cons if q['id'] not in tomados]
-json.dump(dict(fusiones=fusiones, conflictos=conflictos, coinc=coinc, sin_par=sin_par, adj_sin_par=adj_sin_par, excluidas=dict(excluidas),
+json.dump(dict(gestoras_sin_nombre=dict(gestoras_sin_nombre), ajustes=ajustes_log, fusiones=fusiones, conflictos=conflictos, coinc=coinc, sin_par=sin_par, adj_sin_par=adj_sin_par, excluidas=dict(excluidas),
                nuevos=[dict(id=p['id'], filas=', '.join(map(str, sorted(g['filas']))), conv=p['conv'], estado=p['estado'], rol=p['rol'],
                             fase=p.get('fase', ''), monto=p.get('monto', ''), codigo=p.get('codigo', ''), titulo=p['titulo'][:150], tipo=g['tipo'],
                             estado_x=g['estado_x'], adj_x=g['adj_x'], adjudicados=g.get('filaAdj', '')) for g, p in nuevos],
