@@ -216,12 +216,24 @@ fusiones += codigo_repetido
 # código y mismo apellido. El identificador de la fila no cambia (sigue siendo el de la planilla), para que una
 # base ya cargada la reconozca. Si el postulante del listado no coincide con el responsable, solo se informa.
 listado = []
-def apell(nm): return {w for w in clave(nm).split() if len(w) > 3}
+def apell(nm):
+    # Apellidos: todas las palabras salvo la primera (nombre de pila), sin partículas cortas.
+    w = clave(nm).split()
+    return {x for x in (w[1:] if len(w) > 1 else w) if len(x) > 2 and x not in ('DEL', 'LOS', 'LAS')}
 if ARGS.codigos:
     import csv
     with open(ARGS.codigos, encoding='utf-8-sig') as f:
         listado = [dict(codigo=txt(r.get('codigo')).upper(), responsable=txt(r.get('responsable'))) for r in csv.DictReader(f) if txt(r.get('codigo'))]
     presentes = {g['ck']: g for g in regs if g['ck']}
+    validados_cod = set()
+    if CONSOL:
+        with open(CONSOL, encoding='utf-8') as f:
+            validados_cod = {codkey(q['codigo']) for q in json.load(f).get('proyectos', []) if q.get('codigo')}
+    # Desfase habitual entre el año del código y el año de postulación, por concurso.
+    des = collections.defaultdict(collections.Counter)
+    for g in regs:
+        mm = re.match(r'^(ID|IT|SA|TA)(\d\d)', g['codigo'].upper())
+        if mm and g['anioPost']: des[g['concurso'][0]][2000 + int(mm[2]) - g['anioPost']] += 1
     for L in {x['codigo']: x for x in listado}.values():
         k = codkey(L['codigo']); g = presentes.get(k)
         if g:
@@ -229,10 +241,12 @@ if ARGS.codigos:
                 codigo_listado.append(dict(motivo='Postulante del listado distinto del responsable registrado', codigo=L['codigo'], titulo=g['titulo'][:120],
                     filas=str(g['fila']), diferencias=f"listado «{L['responsable']}» / planilla «{g['responsable'] or 'sin dato'}»", conserva='código y responsable de la planilla'))
             continue
+        if k in validados_cod: continue  # ya está en el conjunto validado: se informa más adelante si el postulante difiere
         m = re.match(r'^(ID|IT|SA|TA)(\d\d)', L['codigo'])
         if not m: continue
-        yy = 2000 + int(m[2])
-        cand = [g for g in regs if not g['ck'] and g['concurso'][0] == PREF[m[1]] and g['anioPost'] in (yy, yy - 1) and apell(L['responsable']) & apell(g['responsable'])]
+        yy = 2000 + int(m[2]); conc = PREF[m[1]]
+        anios = {yy - des[conc].most_common(1)[0][0]} if des[conc] else {yy, yy - 1}
+        cand = [g for g in regs if not g['ck'] and g['concurso'][0] == conc and g['anioPost'] in anios and apell(L['responsable']) & apell(g['responsable'])]
         if len(cand) == 1:
             g = cand[0]; g['codigo'] = L['codigo']; g['ck'] = k; g['codigo_listado'] = True
             codigo_listado.append(dict(motivo='Código asignado desde el listado de la agencia', codigo=L['codigo'], titulo=g['titulo'][:120], filas=str(g['fila']),
@@ -369,6 +383,13 @@ def conv_de(g):
 # ---------- Proyectos ----------
 cons = D['proyectos']
 cons_cod = {codkey(p['codigo']): p for p in cons if p.get('codigo')}
+# Postulante del listado frente al responsable de los registros validados que no están en la planilla con ese código.
+en_planilla = {g['ck'] for g in regs if g['ck'] and not g.get('codigo_listado')}
+for L in {x['codigo']: x for x in listado}.values():
+    q = cons_cod.get(codkey(L['codigo']))
+    if q and codkey(L['codigo']) not in en_planilla and q.get('responsable') and not (apell(L['responsable']) & apell(q['responsable'])):
+        fusiones.append(dict(motivo='Postulante del listado distinto del responsable registrado', codigo=L['codigo'], titulo=q['titulo'][:120], filas='',
+            diferencias=f"listado «{L['responsable']}» / conjunto validado «{q['responsable']}»", conserva='código y responsable validados'))
 cons_tit = collections.defaultdict(list)
 for p in cons: cons_tit[tkey(p['titulo'])].append(p)
 validados = {q['id']: q for q in cons}

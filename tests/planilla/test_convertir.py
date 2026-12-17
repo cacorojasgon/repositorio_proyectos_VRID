@@ -73,10 +73,10 @@ POSTULADOS = [
     fila_p(**{'ESTADO': 'POSTULADO', 'Adjudicación (Si / No)': 'PENDIENTE', 'Año postulación': 2026, 'Nombre de concurso': 'FONIS',
               'Título del Proyecto': 'Intervención ficticia en atención primaria de salud', 'Investigador encargado': 'Núñez, Sara'}),
     # 8) Sin código en la planilla; el listado de la agencia lo resuelve.
-    fila_p(**{'ESTADO': 'NO ADJUDICADO', 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2098, 'Nombre de concurso': 'FONDEF IDEA',
+    fila_p(**{'ESTADO': 'NO ADJUDICADO', 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2024, 'Nombre de concurso': 'FONDEF IDEA',
               'Título del Proyecto': 'Proyecto ficticio sin código en la planilla', 'Investigador encargado': 'Bravo, Inés'}),
 ]
-LISTADO = 'codigo,responsable\nID99I10009,ines bravo\nID99I10001,otra persona\n'
+LISTADO = 'codigo,responsable\nID99I10010,ines rivas\nID99I10009,ines bravo\nID99I10001,otra persona\n'
 ADJUDICADOS = [
     fila_a(**{'Título del Proyecto': 'Prototipo ficticio de sensor para pruebas', 'Folio/Código Proyecto': 'ID99I10001', 'Vigente (SI/NO)': 'Si',
               'Año postulación': 2024, 'Total aporte institución $': 100000000, 'Aporte contraparte publica pecuniario $': 20000000,
@@ -191,6 +191,8 @@ class Conversor(unittest.TestCase):
         K = json.loads(leer(os.path.join(self.sal, 'conciliacion.json')))
         self.assertTrue(any(f['codigo'] == 'ID99I10001' and f['motivo'].startswith('Postulante del listado') for f in K['fusiones']))
         self.assertEqual(self.P['ID99I10001']['responsable'], 'Ana Pérez')  # el listado no cambia al responsable
+        # Coincidir solo en el nombre de pila (Inés Rivas / Inés Bravo) no basta para asignar un código.
+        self.assertFalse(any(q.get('codigo') == 'ID99I10010' for q in self.D['proyectos']))
 
 if __name__ == '__main__':
     unittest.main()
