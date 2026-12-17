@@ -35,7 +35,7 @@ El permiso de edición lo asigna quien administra la herramienta (ver «Administ
 
 En «Postulaciones», el botón «Carga masiva» (junto a «Agregar postulación») permite actualizar o agregar muchas postulaciones a la vez con una planilla:
 
-1. «Descargar plantilla» entrega un CSV con las postulaciones del filtro actual y su ID. Para cargar una resolución de adjudicación, filtre antes por la convocatoria.
+1. «Descargar plantilla» entrega un CSV con las postulaciones del filtro actual y su ID y, en las últimas columnas, los datos de la convocatoria de cada una. Para cargar una resolución de adjudicación, filtre antes por la convocatoria.
 2. Edite la planilla en Excel y guárdela como CSV. Puede borrar las columnas que no cambia o usar una planilla propia con columnas como Código, Resultado, Posición LE, Nota o Monto.
 3. «Cargar planilla CSV» muestra cada cambio antes de guardar. Si hay errores, no se guarda nada y se indica la fila y el campo.
 
@@ -45,6 +45,21 @@ Reglas de la planilla:
 - Una celda vacía no cambia nada. Para vaciar un campo, escriba «(borrar)».
 - Las fechas pueden ir como DD-MM-AAAA o AAAA-MM-DD, y los montos con o sin separador de miles.
 - Las columnas que no corresponden a un campo, como «Tareas abiertas», se ignoran.
+
+Datos de la convocatoria en la misma planilla:
+
+- Las columnas «Resolución de fallo», «Nota de corte», «Adjudicados (total concurso)», «Lista de espera (total concurso)» y «Posiciones de lista de espera ya activadas» se aplican a la convocatoria de cada fila. También se aceptan «Cierre de postulación» y «Notas sobre la lista de espera».
+- Basta escribir el valor nuevo en una fila de esa convocatoria; las demás pueden traer el valor vigente o quedar vacías. Si dos filas traen valores nuevos distintos para la misma convocatoria, la planilla se rechaza.
+- Una fila sin ID ni código, con la columna Convocatoria y solo datos de la convocatoria, actualiza la convocatoria sin tocar postulaciones.
+
+Casos frecuentes:
+
+| Caso | Columnas |
+|---|---|
+| Fallo con lista de espera | ID o Código, Resultado, Posición LE, Nota, Nota de corte, Lista de espera (total concurso), Resolución de fallo |
+| Activación de lista de espera | ID o Código, Resultado = Adjudicado, Adjudicado por activación de lista de espera = Sí, Resolución de adjudicación, Posiciones de lista de espera ya activadas |
+| Activación sin proyectos UNAB | Convocatoria, Posiciones de lista de espera ya activadas |
+| Vencimiento de la lista | ID o Código, Resultado = No adjudicado |
 
 Para cargas completas desde la planilla de proyectos se usa el archivo JSON que genera el conversor (ver «Carga masiva desde la planilla de proyectos»), que también se importa desde ese botón.
 

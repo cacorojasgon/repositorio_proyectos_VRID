@@ -119,6 +119,24 @@ test('carga masiva por planilla CSV: revisa los cambios antes de guardar', async
   await page.waitForFunction(() => (window.__base.leer('proyectos', 'DEMO26F03') || {}).gestora === 'Gestora ficticia');
   const p = await page.evaluate(() => window.__base.leer('proyectos', 'DEMO26F03'));
   assert.equal(p.estado, 'Lista de espera'); assert.equal(p.posLE, 9);
+  // La plantilla trae los datos de la convocatoria; sin cambios no hay nada que guardar.
+  await page.getByRole('button', { name: 'Carga masiva' }).click();
+  await page.getByRole('button', { name: 'Descargar plantilla' }).click();
+  await page.waitForFunction(() => window.__base.descargas.some(d => d.filename.startsWith('plantilla_')));
+  const plantilla = await page.evaluate(() => window.__base.descargas.find(d => d.filename.startsWith('plantilla_')).texto);
+  await page.locator('#dlg').getByRole('button', { name: 'Cerrar' }).click();
+  assert.match(plantilla.split('\r\n')[0], /Nota de corte.*Posiciones de lista de espera ya activadas/);
+  await page.locator('#fCsv').setInputFiles({ name: 'plantilla.csv', mimeType: 'text/csv', buffer: Buffer.from(plantilla) });
+  await page.getByText(/La planilla no trae cambios/).waitFor();
+  assert.equal(await page.locator('#bCsvOk').count(), 0);
+  // Activación de lista de espera: postulación y convocatoria en un solo paso.
+  await page.locator('#dlg').getByRole('button', { name: 'Cancelar' }).click();
+  const act = 'ID;Resultado;Adjudicado por activación de lista de espera;Posiciones de lista de espera ya activadas\r\nDEMO26F01;Adjudicado;Sí;2\r\n';
+  await page.locator('#fCsv').setInputFiles({ name: 'activacion.csv', mimeType: 'text/csv', buffer: Buffer.from(act) });
+  await page.getByText(/1 convocatorias con cambios/).waitFor();
+  await page.locator('#bCsvOk', { hasText: 'Guardar 1 postulaciones y 1 convocatorias' }).click();
+  await page.waitForFunction(() => (window.__base.leer('convocatorias', 'fonis-2026') || {}).activadosLE === 2);
+  assert.equal((await page.evaluate(() => window.__base.leer('proyectos', 'DEMO26F01'))).origenLE, true);
   // Una planilla con errores no habilita el guardado.
   await page.getByRole('button', { name: 'Carga masiva' }).click();
   await page.locator('#fCsv').setInputFiles({ name: 'mala.csv', mimeType: 'text/csv', buffer: Buffer.from('ID;Resultado\nDEMO26F03;Ganado\n') });

@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.8.0 · 17-12-2026
+
+### Agregado
+- La carga masiva por planilla CSV actualiza también los datos de la convocatoria de cada fila: resolución de fallo, nota de corte, totales de adjudicados y de lista de espera, posiciones activadas, cierre y notas de la lista de espera. Un fallo o una activación de lista de espera se carga en un solo paso. Una fila sin ID ni código, solo con la convocatoria, la actualiza sin tocar postulaciones; dos valores nuevos distintos para una misma convocatoria rechazan la planilla.
+- La plantilla de carga masiva trae esas columnas, junto con «Adjudicado por activación de lista de espera» y «Resolución de adjudicación».
+
+### Corregido
+- La carga masiva quita el apóstrofo con que la exportación CSV neutraliza las celdas que empiezan con «=», «+», «-» o «@»; antes, devolver una planilla sin cambios lo agregaba al texto.
+
 ## 0.7.0 · 17-12-2026
 
 ### Agregado

@@ -428,6 +428,15 @@ async function descargar(nombre, data, type) {
 function csv(que) {
   const n = v => v === '' || v == null ? '' : String(v).replace('.', ',');
   const P = que === 'cartera' ? L('proyectos').filter(R.enCartera) : filtrarPostulaciones();
+  if (que === 'plantilla') {
+    // Plantilla de carga masiva: postulaciones del filtro y, al final, los datos de su convocatoria.
+    const H = ['ID', 'Código', 'Convocatoria', 'Título', 'Responsable', 'Rol UNAB', 'Revisora DGI', 'Gestora DITT', 'Resultado', 'Posición LE', 'Nota', 'Ranking',
+      'Adjudicado por activación de lista de espera', 'Resolución de adjudicación', 'Monto', 'Envío', 'Repostulación', 'Observaciones',
+      'Resolución de fallo', 'Nota de corte', 'Adjudicados (total concurso)', 'Lista de espera (total concurso)', 'Posiciones de lista de espera ya activadas'];
+    const rows = P.map(p => { const c = conv(p.conv); return [p.id, p.codigo, c.nombre, p.titulo, p.responsable, p.rol, p.revisora, p.gestora, p.estado, p.posLE, n(p.nota), p.ranking,
+      p.origenLE ? 'Sí' : '', p.rexAdj, p.monto, p.envio, p.repostulacion, p.obs, c.resolucion, n(c.corte), c.adjTotal, c.leTotal, c.activadosLE]; });
+    return '\uFEFF' + [H].concat(rows).map(r => r.map(R.celdaCSV).join(';')).join('\r\n');
+  }
   const H = que === 'cartera'
     ? ['ID', 'Código', 'Convocatoria', 'Instrumento', 'Título', 'Rol UNAB', 'Director/a', 'Entidades', 'Monto', 'Duración', 'Fase', 'Situación S&C', 'Término oficial', 'Nueva fecha de término', 'Informe final', 'Obligaciones pendientes', 'Tareas abiertas']
     : ['ID', 'Código', 'Convocatoria', 'Título', 'Responsable', 'Rol UNAB', 'Revisora DGI', 'Gestora DITT', 'Resultado', 'Posición LE', 'Nota', 'Ranking', 'Monto', 'Envío', 'Repostulación', 'Tareas abiertas', 'Observaciones'];
@@ -463,9 +472,10 @@ function cargaMasiva() {
     <li>Descarga la plantilla: trae las ${n} postulaciones del filtro actual, con su ID. Para una resolución, filtra antes por convocatoria.</li>
     <li>Edítala en Excel y guárdala como CSV. Puedes borrar las columnas que no cambias; una celda vacía no cambia nada y «(borrar)» vacía el campo.</li>
     <li>Sin ID, la fila se busca por código de la agencia; si no existe, se agrega como postulación nueva (requiere título, convocatoria, rol UNAB y resultado).</li>
+    <li>Las últimas columnas son de la convocatoria de cada fila (resolución de fallo, nota de corte, totales y posiciones de lista de espera activadas). Basta cambiar el valor en una fila de esa convocatoria; una fila sin ID ni código, solo con la convocatoria, actualiza nada más que la convocatoria.</li>
     <li>Antes de guardar verás cada cambio y los errores, si los hay.</li>
   </ol>
-  <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn" data-action="csv" data-que="postulaciones">Descargar plantilla</button><button type="button" class="btn primary" data-action="elegir-csv">Cargar planilla CSV</button></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn" data-action="csv" data-que="plantilla">Descargar plantilla</button><button type="button" class="btn primary" data-action="elegir-csv">Cargar planilla CSV</button></div>
   <h4 style="margin-top:18px">Archivo JSON</h4>
   <p class="small" style="margin-top:0">Respaldo o carga desde la planilla de proyectos. Agrega o reemplaza registros completos por su identificador; no borra los demás. Es el archivo que genera el conversor de la planilla de proyectos (ver README).</p>
   <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn" data-action="importar">Importar JSON</button><a class="btn" href="${URL_CONVERSOR}" target="_blank" rel="noopener noreferrer">Instrucciones del conversor</a></div>
@@ -477,27 +487,30 @@ async function cargarCSV(file) {
   if (file.size > 5e6) { toast('El archivo supera 5 MB'); return; }
   const D = { convocatorias: L('convocatorias'), proyectos: L('proyectos') };
   const nuevoId = (codigo, usados) => { const c = String(codigo || '').toUpperCase().replace(/\s+/g, ''); return R.RE_ID.test(c) && !usados.has(c) ? c : ST.uid('p'); };
-  const { errores, cambios, ignoradas, sinCambio } = R.cargaCSV(await file.text(), D, nuevoId);
+  const { errores, cambios, convs, ignoradas, sinCambio } = R.cargaCSV(await file.text(), D, nuevoId);
   const nuevos = cambios.filter(c => c.nuevo).length, campos = cambios.reduce((s, c) => s + c.dif.length, 0);
   const v = x => x === '' || x == null ? '—' : esc(typeof x === 'boolean' ? (x ? 'Sí' : 'No') : typeof x === 'number' ? x.toLocaleString('es-CL') : x);
-  const det = cambios.slice(0, 60).flatMap(c => c.dif.map(d => `<tr><td class="code">${esc(c.rec.codigo || c.id)}${c.nuevo ? ' <span class="small muted">(nueva)</span>' : ''}</td><td>${esc(d.l)}</td><td>${d.k === 'conv' ? esc(conv(d.antes).nombre) : v(d.antes)}</td><td>${d.k === 'conv' ? esc(conv(d.despues).nombre) : v(d.despues)}</td></tr>`)).join('');
+  const detC = convs.flatMap(c => c.dif.map(d => `<tr><td>${esc(c.rec.nombre)} <span class="small muted">(convocatoria)</span></td><td>${esc(d.l)}</td><td>${v(d.antes)}</td><td>${v(d.despues)}</td></tr>`)).join('');
+  const det = detC + cambios.slice(0, 60).flatMap(c => c.dif.map(d => `<tr><td class="code">${esc(c.rec.codigo || c.id)}${c.nuevo ? ' <span class="small muted">(nueva)</span>' : ''}</td><td>${esc(d.l)}</td><td>${d.k === 'conv' ? esc(conv(d.antes).nombre) : v(d.antes)}</td><td>${d.k === 'conv' ? esc(conv(d.despues).nombre) : v(d.despues)}</td></tr>`)).join('');
   const dlg = $('#dlg'); dlg._volver = document.activeElement;
   dlg.innerHTML = `<div class="dlg-head"><h3 id="dlgTitle">Carga masiva: revisión</h3><button type="button" class="btn sm x" data-action="cerrar-form">Cerrar</button></div>
   <div class="dlg-body">${errores.length ? `<p><strong>No se puede cargar: ${errores.length} errores.</strong> Corrige la planilla y vuelve a cargarla; no se guardó nada.</p><ul class="small">${errores.slice(0, 20).map(e => `<li>${esc(e)}</li>`).join('')}</ul>` :
-    cambios.length ? `<p>${cambios.length - nuevos} postulaciones con cambios (${campos} campos) y ${nuevos} nuevas. ${sinCambio} filas sin cambios.</p>` : `<p>La planilla no trae cambios (${sinCambio} filas iguales a la base).</p>`}
+    cambios.length || convs.length ? `<p>${cambios.length - nuevos} postulaciones con cambios (${campos} campos) y ${nuevos} nuevas${convs.length ? `; ${convs.length} convocatorias con cambios` : ''}. ${sinCambio} filas sin cambios.</p>` : `<p>La planilla no trae cambios (${sinCambio} filas iguales a la base).</p>`}
   ${ignoradas.length ? `<p class="small muted">Columnas ignoradas: ${esc(ignoradas.join(', '))}.</p>` : ''}
   ${!errores.length && det ? `<div class="tablewrap"><table><thead><tr><th>Registro</th><th>Campo</th><th>Antes</th><th>Después</th></tr></thead><tbody>${det}</tbody></table></div>${cambios.length > 60 ? `<p class="note">Se muestran las primeras 60 postulaciones.</p>` : ''}` : ''}</div>
-  <div class="dlg-foot"><button type="button" class="btn" data-action="cerrar-form">Cancelar</button>${!errores.length && cambios.length ? `<button type="button" class="btn primary" id="bCsvOk">Guardar ${cambios.length} postulaciones</button>` : ''}</div>`;
+  <div class="dlg-foot"><button type="button" class="btn" data-action="cerrar-form">Cancelar</button>${!errores.length && (cambios.length || convs.length) ? `<button type="button" class="btn primary" id="bCsvOk">Guardar ${[cambios.length ? `${cambios.length} postulaciones` : '', convs.length ? `${convs.length} convocatorias` : ''].filter(Boolean).join(' y ')}</button>` : ''}</div>`;
   dlg.showModal();
   const ok = $('#bCsvOk');
   if (ok) ok.onclick = async () => {
     // La importación valida el archivo por sí solo: se incluyen las convocatorias y postulaciones anteriores referidas.
     const P = cambios.map(c => c.rec), ids = new Set(P.map(p => p.id));
     const ants = [...new Set(P.map(p => p.antecedente).filter(a => a && !ids.has(a)))].map(proy).filter(Boolean);
-    const convs = [...new Set(P.concat(ants).map(p => p.conv))].map(id => ST.get('convocatorias', id)).filter(Boolean);
+    // Las convocatorias modificadas van con sus cambios; las demás referidas, tal como están.
+    const mod = new Map(convs.map(c => [c.id, c.rec]));
+    const C = [...new Set(P.concat(ants).map(p => p.conv).concat([...mod.keys()]))].map(id => mod.get(id) || ST.get('convocatorias', id)).filter(Boolean);
     ok.disabled = true; ok.textContent = 'Guardando…';
-    const r = await ST.importar({ convocatorias: convs, proyectos: P.concat(ants) }, (i, t) => { ok.textContent = `Guardando ${i} de ${t}…`; });
-    dlg.close(); toast(r.ok ? `${cambios.length} postulaciones actualizadas o agregadas` : r.motivo, 7000);
+    const r = await ST.importar({ convocatorias: C, proyectos: P.concat(ants) }, (i, t) => { ok.textContent = `Guardando ${i} de ${t}…`; });
+    dlg.close(); toast(r.ok ? [cambios.length ? `${cambios.length} postulaciones` : '', convs.length ? `${convs.length} convocatorias` : ''].filter(Boolean).join(' y ') + ' actualizadas o agregadas' : r.motivo, 7000);
   };
 }
 
