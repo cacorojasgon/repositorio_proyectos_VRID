@@ -2,12 +2,17 @@
 
 Convierte las filas SPR y PDC (SINE/SPR = «No aplica») al modelo de la herramienta, las cruza con un
 conjunto validado (exportación o consolidado) y genera, en la carpeta de salida:
-  carga-masiva-importar.json    conjunto completo para «Importar JSON»
+  carga-masiva-importar.json    lo que se importa: registros nuevos o con cambios (y los que estos referencian)
+  conjunto-completo.json        conjunto validado más la planilla, para revisión
   conciliacion.json             decisiones, cruces y duplicados (insumo del informe)
-  validacion.txt                resultado de scripts/validate.mjs
+  validacion.txt                avisos de calidad del conjunto completo (scripts/validate.mjs)
   carga-masiva-conciliacion.xlsx  libro de revisión
 
-Prioridad: conjunto validado > hoja Adjudicados > hoja Postulados.
+Prioridad: conjunto validado > hoja Adjudicados > hoja Postulados. Un registro del conjunto validado
+no se sobrescribe: la planilla solo completa campos vacíos y las diferencias quedan en el informe.
+Los proyectos nuevos reciben un identificador estable (código o resumen de sus datos), de modo que
+una corrida posterior, con una exportación de la herramienta como --validado, los reconoce y no
+los duplica. Use siempre una exportación reciente como --validado.
 No lee ni copia RUT, dígito verificador ni género.
 
 Uso:
@@ -296,6 +301,7 @@ def meses(a, b):
 VACIO = {c: [] for c in ('convocatorias', 'proyectos', 'tareas', 'obligaciones', 'alertas', 'riesgos', 'bitacora', 'sesiones')}
 D = json.load(open(CONSOL, encoding='utf-8')) if CONSOL else dict(VACIO)
 for c in VACIO: D.setdefault(c, [])
+ORIG = {c: {r['id']: json.dumps(r, sort_keys=True, ensure_ascii=False) for r in D[c]} for c in VACIO}
 BASE = dict(proyectos=len(D['proyectos']), convocatorias=len(D['convocatorias']), tareas=len(D['tareas']))
 convs = {c['id']: c for c in D['convocatorias']}
 nuevas_conv = {}
@@ -332,14 +338,22 @@ cons = D['proyectos']
 cons_cod = {codkey(p['codigo']): p for p in cons if p.get('codigo')}
 cons_tit = collections.defaultdict(list)
 for p in cons: cons_tit[tkey(p['titulo'])].append(p)
-usados = set(p['id'] for p in cons)
+validados = {q['id']: q for q in cons}
+usados = set()  # identificadores ya asignados a filas de esta planilla
 nuevos, coinc = [], []
 def nuevo_id(g):
-    if g['codigo'] and re.fullmatch(r'[A-Za-z0-9_-]{1,60}', g['codigo']) and g['codigo'] not in usados: usados.add(g['codigo']); return g['codigo']
+    """Identificador estable: el código, o un resumen de título, año, concurso, institución y responsable.
+    No depende del conjunto validado, para que una nueva corrida reconozca lo que ya se importó."""
+    if g['codigo'] and re.fullmatch(r'[A-Za-z0-9_-]{1,60}', g['codigo']) and g['codigo'] not in usados and g['codigo'] not in otros_codigos(g):
+        usados.add(g['codigo']); return g['codigo']
     h = hashlib.sha1(f"{g['tk']}|{g['anioPost']}|{g['concurso'][0]}|{g['inst']}|{g['responsable']}".encode()).hexdigest()[:10]
     i = f"pl-{h}"; n = 2
     while i in usados: i = f"pl-{h}-{n}"; n += 1
     usados.add(i); return i
+def otros_codigos(g):
+    # Un id validado igual al código pero de otro proyecto (código reutilizado) no debe capturar la fila.
+    q = validados.get(g['codigo'])
+    return {g['codigo']} if q and q.get('codigo') and codkey(q['codigo']) != g['ck'] else set()
 
 def obs_de(g):
     partes = [f"Origen: planilla de proyectos, hoja Postulados fila{'s' if len(g['filas'])>1 else ''} {', '.join(map(str, sorted(g['filas'])))}"
@@ -392,7 +406,8 @@ tomados = {}
 pend = []
 for g in regs:
     p = a_modelo(g)
-    m, via = (cons_cod.get(g['ck']), 'código') if g['ck'] else (None, '')
+    m, via = (validados[p['id']], 'identificador') if p['id'] in validados and p['id'] not in tomados else (None, '')
+    if m is None and g['ck']: m, via = cons_cod.get(g['ck']), 'código'
     if m is None and g['titulo']:
         tc = compacto(g['titulo']); mejor = None
         for q in cons:
@@ -430,12 +445,12 @@ for g in regs:
         conf.append(f"termino: consolidado «{m['termino']}» / planilla «{p['termino']}»")
     if 'responsable' in p and m.get('responsable') and not (apellido(p['responsable']) & apellido(m['responsable'])):
         conf.append(f"responsable: consolidado «{m['responsable']}» / planilla «{p['responsable']}»")
-    if compacto(m['titulo']) != compacto(p['titulo']) and via != 'código':
+    if compacto(m['titulo']) != compacto(p['titulo']) and via not in ('código', 'identificador'):
         conf.append(f"título en planilla: «{p['titulo'][:160]}»")
     if p['conv'] != m['conv']:
         conf.append(f"convocatoria según planilla: «{(convs.get(p['conv']) or nuevas_conv.get(p['conv']))['nombre']}»")
     nota = f"Planilla de proyectos: Postulados fila{'s' if len(g['filas'])>1 else ''} {', '.join(map(str, sorted(g['filas'])))}" + (f", Adjudicados fila {g['filaAdj']}" if g.get('filaAdj') else '') + '.'
-    if nota not in (m.get('obs') or ''):
+    if 'planilla de proyectos' not in (m.get('obs') or '').lower():
         m['obs'] = ((m.get('obs') or '') + (' ' if m.get('obs') else '') + nota)[:4000]
     coinc.append(dict(id=m['id'], via=via, filas=', '.join(map(str, sorted(g['filas']))), estado=m['estado'],
                       completado='; '.join(rell) or '—', diferencias='; '.join(conf) or '—'))
@@ -472,13 +487,30 @@ usadas = {p['conv'] for _, p in nuevos}
 nuevas_conv = {k: v for k, v in nuevas_conv.items() if k in usadas}
 D['convocatorias'] += list(nuevas_conv.values())
 D['proyectos'] += [p for _, p in nuevos]
-json.dump(D, open(os.path.join(SAL, 'carga-masiva-importar.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+# Archivo a importar: solo registros nuevos o con cambios respecto del conjunto validado, más los que estos
+# referencian (convocatoria y postulación anterior), porque la importación valida el archivo por sí solo.
+idx = {c: {r['id']: r for r in D[c]} for c in VACIO}
+cambia = {c: {r['id'] for r in D[c] if ORIG[c].get(r['id']) != json.dumps(r, sort_keys=True, ensure_ascii=False)} for c in VACIO}
+incl = {c: set(cambia[c]) for c in VACIO}
+pila = [('proyectos', i) for i in incl['proyectos']]
+while pila:
+    c, i = pila.pop(); r = idx[c][i]
+    for k, col in (('conv', 'convocatorias'), ('antecedente', 'proyectos')):
+        j = r.get(k) if c == 'proyectos' else None
+        if j and j in idx[col] and j not in incl[col]:
+            incl[col].add(j)
+            if col == 'proyectos': pila.append((col, j))
+DELTA = {c: [r for r in D[c] if r['id'] in incl[c]] for c in VACIO}
+json.dump(DELTA, open(os.path.join(SAL, 'carga-masiva-importar.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+json.dump(D, open(os.path.join(SAL, 'conjunto-completo.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+ARCH = dict(cambios=sum(len(v) for v in cambia.values()), referencias=sum(len(incl[c]) - len(cambia[c]) for c in VACIO),
+            nuevos_registros=sum(1 for c in VACIO for i in cambia[c] if i not in ORIG[c]))
 sin_par = [dict(id=q['id'], estado=q['estado'], titulo=q['titulo'][:150]) for q in cons if q['id'] not in tomados]
 json.dump(dict(fusiones=fusiones, conflictos=conflictos, coinc=coinc, sin_par=sin_par, adj_sin_par=adj_sin_par, excluidas=dict(excluidas),
                nuevos=[dict(id=p['id'], filas=', '.join(map(str, sorted(g['filas']))), conv=p['conv'], estado=p['estado'], rol=p['rol'],
                             fase=p.get('fase', ''), monto=p.get('monto', ''), codigo=p.get('codigo', ''), titulo=p['titulo'][:150], tipo=g['tipo'],
                             estado_x=g['estado_x'], adj_x=g['adj_x'], adjudicados=g.get('filaAdj', '')) for g, p in nuevos],
-               convs=list(nuevas_conv.values()), repost=rep, base=BASE, hoy=HOY,
+               convs=list(nuevas_conv.values()), repost=rep, base=BASE, hoy=HOY, archivo=ARCH,
                n=dict(filas_post=len(P), filas_adj=len(A), registros=len(regs), nuevos=len(nuevos), coinc=len(coinc), convs=len(nuevas_conv))),
           open(os.path.join(SAL, 'conciliacion.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
 print(json.dumps(dict(filas_post=len(P), filas_adj=len(A), registros=len(regs), nuevos=len(nuevos), coinc=len(coinc), convs=len(nuevas_conv),
@@ -486,10 +518,13 @@ print(json.dumps(dict(filas_post=len(P), filas_adj=len(A), registros=len(regs), 
                       estados=collections.Counter(p['estado'] for _, p in nuevos), excluidas=excluidas), ensure_ascii=False, default=str))
 
 # Validación con las mismas reglas de la herramienta (src/reglas.js).
-v = subprocess.run(['node', os.path.join(RAIZ, 'scripts', 'validate.mjs'), os.path.join(SAL, 'carga-masiva-importar.json'), HOY], capture_output=True, text=True)
-open(os.path.join(SAL, 'validacion.txt'), 'w', encoding='utf-8').write(v.stdout + v.stderr)
-print((v.stdout or v.stderr).splitlines()[0] if (v.stdout or v.stderr) else 'sin salida del validador')
-if v.returncode != 0:
-    sys.exit(v.returncode)
+# El conjunto completo da los avisos de calidad; el archivo a importar debe validar por sí solo.
+for nombre, destino in (('conjunto-completo.json', 'validacion.txt'), ('carga-masiva-importar.json', 'validacion-importar.txt')):
+    v = subprocess.run(['node', os.path.join(RAIZ, 'scripts', 'validate.mjs'), os.path.join(SAL, nombre), HOY], capture_output=True, text=True)
+    open(os.path.join(SAL, destino), 'w', encoding='utf-8').write(v.stdout + v.stderr)
+    print((v.stdout or v.stderr).splitlines()[0] if (v.stdout or v.stderr) else 'sin salida del validador')
+    if v.returncode != 0:
+        sys.exit(v.returncode)
+print(f"Archivo a importar: {ARCH['cambios']} registros nuevos o con cambios ({ARCH['nuevos_registros']} nuevos) y {ARCH['referencias']} referenciados sin cambios.")
 if not ARGS.sin_informe:
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'informe.py'), SAL], check=True)

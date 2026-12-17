@@ -100,7 +100,12 @@ class Conversor(unittest.TestCase):
         cls.sal = os.path.join(cls.dir, 'salida')
         cls.res = subprocess.run([sys.executable, CONVERSOR, '--planilla', cls.xlsx, '--validado', cls.val, '--salida', cls.sal, '--hoy', '2026-12-17'],
                                  capture_output=True, text=True)
-        cls.D = json.loads(leer(os.path.join(cls.sal, 'carga-masiva-importar.json'))) if cls.res.returncode == 0 else None
+        cls.D = json.loads(leer(os.path.join(cls.sal, 'conjunto-completo.json'))) if cls.res.returncode == 0 else None
+        cls.I = json.loads(leer(os.path.join(cls.sal, 'carga-masiva-importar.json'))) if cls.res.returncode == 0 else None
+        # Segunda corrida: la base ya cargada (conjunto completo) hace de conjunto validado.
+        cls.sal2 = os.path.join(cls.dir, 'salida2')
+        cls.res2 = subprocess.run([sys.executable, CONVERSOR, '--planilla', cls.xlsx, '--validado', os.path.join(cls.sal, 'conjunto-completo.json'),
+                                   '--salida', cls.sal2, '--hoy', '2026-12-17', '--sin-informe'], capture_output=True, text=True)
         cls.P = {p['id']: p for p in (cls.D or {}).get('proyectos', [])}
 
     @classmethod
@@ -140,8 +145,38 @@ class Conversor(unittest.TestCase):
         self.assertEqual(L[1]['estado'], 'En evaluación')
 
     def test_no_copia_rut_ni_genero(self):
-        txt = leer(os.path.join(self.sal, 'carga-masiva-importar.json'))
-        self.assertNotIn('11111111', txt); self.assertNotIn('Género', txt); self.assertNotIn('"rut"', txt.lower())
+        for f in ('carga-masiva-importar.json', 'conjunto-completo.json'):
+            txt = leer(os.path.join(self.sal, f))
+            self.assertNotIn('11111111', txt); self.assertNotIn('Género', txt); self.assertNotIn('"rut"', txt.lower())
+
+    def test_archivo_a_importar_solo_lleva_cambios(self):
+        ids = {r['id'] for r in self.I['proyectos']}
+        self.assertIn('SA99I0002', ids)  # se le completó el responsable
+        self.assertIn('fonis-2099', {r['id'] for r in self.I['convocatorias']})  # referenciada por el anterior
+        self.assertEqual(len(self.I['proyectos']), len(self.D['proyectos']))
+
+    def test_segunda_corrida_reconoce_lo_importado(self):
+        self.assertEqual(self.res2.returncode, 0, self.res2.stdout + self.res2.stderr)
+        I2 = json.loads(leer(os.path.join(self.sal2, 'carga-masiva-importar.json')))
+        self.assertEqual(sum(len(v) for v in I2.values()), 0)
+        D2 = json.loads(leer(os.path.join(self.sal2, 'conjunto-completo.json')))
+        self.assertEqual(len(D2['proyectos']), len(self.D['proyectos']))
+
+    def test_lo_validado_no_se_sobrescribe_con_la_planilla(self):
+        # Si la base dice otra cosa que la planilla, prevalece la base y la diferencia queda informada.
+        base = json.loads(leer(os.path.join(self.sal, 'conjunto-completo.json')))
+        for p in base['proyectos']:
+            if p['id'] == 'PDC-PRUEBA-001': p['estado'] = 'No adjudicado'; p.pop('fase', None); p.pop('monto', None)
+        ruta = os.path.join(self.dir, 'base-editada.json')
+        with open(ruta, 'w', encoding='utf-8') as f: json.dump(base, f)
+        sal3 = os.path.join(self.dir, 'salida3')
+        r = subprocess.run([sys.executable, CONVERSOR, '--planilla', self.xlsx, '--validado', ruta, '--salida', sal3, '--hoy', '2026-12-17', '--sin-informe'],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        I3 = json.loads(leer(os.path.join(sal3, 'carga-masiva-importar.json')))
+        self.assertFalse(any(p['id'] == 'PDC-PRUEBA-001' for p in I3['proyectos']))
+        K = json.loads(leer(os.path.join(sal3, 'conciliacion.json')))
+        self.assertTrue(any(c['codigo'] == 'PDC-PRUEBA-001' and 'estado' in c['detalle'] for c in K['conflictos']))
 
 if __name__ == '__main__':
     unittest.main()

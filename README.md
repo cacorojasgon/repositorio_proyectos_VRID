@@ -91,7 +91,13 @@ Requiere Python 3 con las dependencias de `scripts/planilla/requirements.txt`. P
 - Cruza por código, título y responsable; fusiona filas duplicadas, separa códigos repetidos en proyectos distintos y enlaza las repostulaciones.
 - No copia RUT, dígito verificador ni género.
 
-En la carpeta de salida quedan `carga-masiva-importar.json`, el resultado de la validación y `carga-masiva-conciliacion.xlsx`, con las reglas aplicadas, cada decisión y la lista de casos por verificar antes de importar. La importación agrega o reemplaza registros por identificador y no borra ninguno.
+En la carpeta de salida quedan:
+
+- `carga-masiva-importar.json`: lo que se importa. Contiene solo los registros nuevos o con cambios, más las convocatorias y postulaciones anteriores que estos referencian; el resto de la base no se toca.
+- `conjunto-completo.json` y `validacion.txt`: el conjunto resultante y sus avisos de calidad.
+- `carga-masiva-conciliacion.xlsx`: reglas aplicadas, cada decisión y los casos por verificar antes de importar.
+
+Proyectos que ya están en la base: el conversor los reconoce por identificador, código, título o responsable y no los duplica. Sus valores no se sobrescriben: la planilla solo completa campos vacíos, y cualquier diferencia (por ejemplo, un estado distinto) queda en la hoja Decisiones para corregirla en la herramienta. Los proyectos nuevos reciben un identificador estable (el código de la agencia o un resumen de sus datos), de modo que una nueva corrida con una exportación reciente produce un archivo vacío si nada cambió.
 
 ### Otras formas de uso
 

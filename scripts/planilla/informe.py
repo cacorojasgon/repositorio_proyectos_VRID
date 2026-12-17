@@ -4,7 +4,7 @@ from openpyxl import Workbook
 from openpyxl.styles import PatternFill, Font, Alignment
 from openpyxl.utils import get_column_letter
 d = sys.argv[1]; val_txt = f'{d}/validacion.txt'; out = f'{d}/carga-masiva-conciliacion.xlsx'
-D = json.load(open(f'{d}/carga-masiva-importar.json')); K = json.load(open(f'{d}/conciliacion.json'))
+D = json.load(open(f'{d}/conjunto-completo.json')); K = json.load(open(f'{d}/conciliacion.json'))
 AZUL = PatternFill('solid', fgColor='1B2A41'); CARM = PatternFill('solid', fgColor='9B1B30'); BLANCO = Font(color='FFFFFF')
 def hoja(wb, titulo, filas, cols, color=AZUL):
     ws = wb.create_sheet(titulo); ws.append([c[1] for c in cols])
@@ -39,7 +39,7 @@ for c in K['conflictos']:
     if c['tipo'] in ('Estado contradictorio', 'Resultado inferido', 'Sin resultado', 'Estado no reconocido'):
         por_verificar.append(dict(id=c['codigo'], motivo=f"{c['tipo']}: {c['detalle']} Decisión: {c['decision']}", filas='', titulo=c['titulo']))
 for c in K['coinc']:
-    if c['via'] not in ('código', 'título'):
+    if c['via'] not in ('código', 'título', 'identificador'):
         por_verificar.append(dict(id=c['id'], motivo=f"Emparejado con el consolidado por {c['via']}.", filas=c['filas'], titulo=next(p['titulo'] for p in P if p['id'] == c['id'])[:150]))
 for f in K['fusiones']:
     if f['motivo'].startswith('Código repetido'):
@@ -50,6 +50,7 @@ T = [
  'Carga masiva de proyectos SPR y PDC: conciliación con el conjunto validado',
  '',
  'Archivo a importar: carga-masiva-importar.json (en la herramienta: «Datos e historial» → «Importar JSON»). Este libro es solo para revisión; la herramienta no importa Excel.',
+ f"El archivo contiene {K['archivo']['cambios']} registros nuevos o con cambios ({K['archivo']['nuevos_registros']} nuevos) y {K['archivo']['referencias']} registros sin cambios que se incluyen porque los anteriores los referencian. Los demás registros de la base no se tocan.",
  'La importación agrega o reemplaza registros por su identificador: no borra nada. Si después de la primera importación editaste en la herramienta algún registro del consolidado, al reimportar ese registro vuelve al valor del archivo.',
  '',
  'Fuentes',
@@ -91,7 +92,9 @@ for t in T: lee.append([t])
 lee.column_dimensions['A'].width = 160
 for row in lee.iter_rows():
     for c in row: c.alignment = Alignment(wrap_text=True, vertical='top')
-for r in (1, 6, 13, 18, 23, 31): lee.cell(r, 1).font = Font(bold=False, color='1B2A41', size=12 if r > 1 else 14)
+for r, t in enumerate(T, 1):
+    if r == 1 or t in ('Fuentes', 'Reglas de prioridad', 'Cruce y deduplicación', 'Equivalencias', 'Resultado'):
+        lee.cell(r, 1).font = Font(color='1B2A41', size=14 if r == 1 else 12)
 
 hoja(wb, 'Por verificar', por_verificar, [('id', 'Registro', 16), ('motivo', 'Motivo', 90), ('filas', 'Filas planilla', 14), ('titulo', 'Título', 70)], CARM)
 hoja(wb, 'Decisiones', K['conflictos'], [('tipo', 'Tipo', 22), ('codigo', 'Registro', 16), ('titulo', 'Título', 55), ('detalle', 'Diferencia', 70), ('decision', 'Decisión', 34)])
