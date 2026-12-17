@@ -75,8 +75,12 @@ POSTULADOS = [
     # 8) Sin código en la planilla; el listado de la agencia lo resuelve.
     fila_p(**{'ESTADO': 'NO ADJUDICADO', 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2024, 'Nombre de concurso': 'FONDEF IDEA',
               'Título del Proyecto': 'Proyecto ficticio sin código en la planilla', 'Investigador encargado': 'Bravo, Inés'}),
+    # 9) El mismo proyecto que ID99I10003, registrado con otro título y sin código; dirige otra institución.
+    fila_p(**{'ESTADO': 'EN EJECUCION', 'Adjudicación (Si / No)': 'SI', 'Año postulación': 2024, 'Nombre de concurso': 'FONDEF IDEA',
+              'Título del Proyecto': 'Monitoreo ficticio versión 2', 'Investigador encargado': 'Rojas, Eva'}),
 ]
-LISTADO = 'codigo,responsable\nID99I10010,ines rivas\nID99I10009,ines bravo\nID99I10001,otra persona\n'
+LISTADO = ('codigo,responsable,responsable_unab,titulo\nID99I10010,ines rivas,,\nID99I10009,ines bravo,,\nID99I10001,otra persona,,\n'
+           'ID99I10003,director externo,eva rojas,\n')
 ADJUDICADOS = [
     fila_a(**{'Título del Proyecto': 'Prototipo ficticio de sensor para pruebas', 'Folio/Código Proyecto': 'ID99I10001', 'Vigente (SI/NO)': 'Si',
               'Año postulación': 2024, 'Total aporte institución $': 100000000, 'Aporte contraparte publica pecuniario $': 20000000,
@@ -111,8 +115,9 @@ class Conversor(unittest.TestCase):
         cls.I = json.loads(leer(os.path.join(cls.sal, 'carga-masiva-importar.json'))) if cls.res.returncode == 0 else None
         # Segunda corrida: la base ya cargada (conjunto completo) hace de conjunto validado.
         cls.sal2 = os.path.join(cls.dir, 'salida2')
+        # El listado de códigos se vuelve a entregar en cada corrida: guarda las equivalencias.
         cls.res2 = subprocess.run([sys.executable, CONVERSOR, '--planilla', cls.xlsx, '--validado', os.path.join(cls.sal, 'conjunto-completo.json'),
-                                   '--salida', cls.sal2, '--hoy', '2026-12-17', '--sin-informe'], capture_output=True, text=True)
+                                   '--codigos', cls.cod, '--salida', cls.sal2, '--hoy', '2026-12-17', '--sin-informe'], capture_output=True, text=True)
         cls.P = {p['id']: p for p in (cls.D or {}).get('proyectos', [])}
 
     @classmethod
@@ -189,10 +194,16 @@ class Conversor(unittest.TestCase):
         p = next(q for q in self.D['proyectos'] if q['titulo'] == 'Proyecto ficticio sin código en la planilla')
         self.assertEqual(p['codigo'], 'ID99I10009'); self.assertTrue(p['id'].startswith('pl-'))
         K = json.loads(leer(os.path.join(self.sal, 'conciliacion.json')))
-        self.assertTrue(any(f['codigo'] == 'ID99I10001' and f['motivo'].startswith('Postulante del listado') for f in K['fusiones']))
+        self.assertTrue(any(f['codigo'] == 'ID99I10001' and f['motivo'].startswith('Director/a del listado') for f in K['fusiones']))
         self.assertEqual(self.P['ID99I10001']['responsable'], 'Ana Pérez')  # el listado no cambia al responsable
         # Coincidir solo en el nombre de pila (Inés Rivas / Inés Bravo) no basta para asignar un código.
         self.assertFalse(any(q.get('codigo') == 'ID99I10010' for q in self.D['proyectos']))
+
+    def test_equivalencia_une_fila_sin_codigo(self):
+        self.assertFalse(any(q['titulo'] == 'Monitoreo ficticio versión 2' for q in self.D['proyectos']))
+        p = next(q for q in self.D['proyectos'] if q.get('codigo') == 'ID99I10003')
+        self.assertEqual(len([q for q in self.D['proyectos'] if q.get('codigo') == 'ID99I10003']), 1)
+        self.assertIn('Postulados filas', p['obs'])
 
 if __name__ == '__main__':
     unittest.main()

@@ -26,7 +26,7 @@ ap_ = argparse.ArgumentParser(description='Carga masiva desde la planilla de pro
 ap_.add_argument('--planilla', required=True, help='Libro Excel con las hojas Postulados y Adjudicados')
 ap_.add_argument('--validado', help='JSON validado que prevalece (consolidado o exportación de la herramienta)')
 ap_.add_argument('--salida', required=True, help='Carpeta de salida (fuera del control de versiones)')
-ap_.add_argument('--codigos', help='CSV con columnas codigo,responsable (por ejemplo, el listado de carpetas de postulación de la agencia)')
+ap_.add_argument('--codigos', help='CSV codigo,responsable[,responsable_unab][,titulo]: listado de la agencia; responsable es quien figura en la carpeta (puede dirigir otra institución)')
 ap_.add_argument('--hoy', default=dt.date.today().isoformat(), help='Fecha de referencia AAAA-MM-DD')
 ap_.add_argument('--sin-informe', action='store_true', help='No generar el libro de revisión')
 ARGS = ap_.parse_args()
@@ -223,7 +223,9 @@ def apell(nm):
 if ARGS.codigos:
     import csv
     with open(ARGS.codigos, encoding='utf-8-sig') as f:
-        listado = [dict(codigo=txt(r.get('codigo')).upper(), responsable=txt(r.get('responsable'))) for r in csv.DictReader(f) if txt(r.get('codigo'))]
+        listado = [dict(codigo=txt(r.get('codigo')).upper(), responsable=txt(r.get('responsable')),
+                        unab=txt(r.get('responsable_unab')), titulo=txt(r.get('titulo')))
+                   for r in csv.DictReader(f) if txt(r.get('codigo'))]
     presentes = {g['ck']: g for g in regs if g['ck']}
     validados_cod = set()
     if CONSOL:
@@ -236,21 +238,39 @@ if ARGS.codigos:
         if mm and g['anioPost']: des[g['concurso'][0]][2000 + int(mm[2]) - g['anioPost']] += 1
     for L in {x['codigo']: x for x in listado}.values():
         k = codkey(L['codigo']); g = presentes.get(k)
+        nombres = apell(L['responsable']) | apell(L['unab'])
         if g:
-            if not (apell(L['responsable']) & apell(g['responsable'])):
-                codigo_listado.append(dict(motivo='Postulante del listado distinto del responsable registrado', codigo=L['codigo'], titulo=g['titulo'][:120],
+            if not (nombres & apell(g['responsable'])):
+                codigo_listado.append(dict(motivo='Director/a del listado distinto del responsable UNAB', codigo=L['codigo'], titulo=g['titulo'][:120],
                     filas=str(g['fila']), diferencias=f"listado «{L['responsable']}» / planilla «{g['responsable'] or 'sin dato'}»", conserva='código y responsable de la planilla'))
+            if not (L['unab'] or L['titulo']): continue
+            # Equivalencia explícita: une a esta fila las filas sin código del mismo proyecto (duplicados con otro título).
+            m = re.match(r'^(ID|IT|SA|TA)(\d\d)', L['codigo']); tl = clave(L['titulo'])
+            if not m: continue
+            yy = 2000 + int(m[2]); conc = PREF[m[1]]
+            anios = {yy - des[conc].most_common(1)[0][0]} if des[conc] else {yy, yy - 1}
+            for c in [x for x in regs if x is not g and not x['ck'] and not x.get('_borrar') and x['concurso'][0] == conc and x['anioPost'] in anios
+                      and ((tl and x['tk'] and sim(tl, x['tk']) >= 0.8) or (not tl and apell(L['unab']) & apell(x['responsable'])))]:
+                for kk, vv in c.items():
+                    if kk not in ('filas', 'notas', '_borrar') and not g.get(kk) and vv: g[kk] = vv
+                g['filas'] += c['filas']; c['_borrar'] = True
+                codigo_listado.append(dict(motivo='Fila unida por equivalencia del listado', codigo=L['codigo'], titulo=c['titulo'][:120],
+                    filas=f"{g['fila']}, {c['fila']}", diferencias=f"«{c['titulo'][:60]}» es el mismo proyecto que «{g['titulo'][:60]}»", conserva=f"fila {g['fila']}"))
             continue
-        if k in validados_cod: continue  # ya está en el conjunto validado: se informa más adelante si el postulante difiere
+        # Si el código ya está en el conjunto validado, solo se asigna con una equivalencia explícita
+        # (responsable_unab o título): sirve para unir una fila sin código con ese registro.
+        if k in validados_cod and not (L['unab'] or L['titulo']): continue
         m = re.match(r'^(ID|IT|SA|TA)(\d\d)', L['codigo'])
         if not m: continue
         yy = 2000 + int(m[2]); conc = PREF[m[1]]
         anios = {yy - des[conc].most_common(1)[0][0]} if des[conc] else {yy, yy - 1}
-        cand = [g for g in regs if not g['ck'] and g['concurso'][0] == conc and g['anioPost'] in anios and apell(L['responsable']) & apell(g['responsable'])]
+        tl = clave(L['titulo'])
+        cand = [g for g in regs if not g['ck'] and g['concurso'][0] == conc and g['anioPost'] in anios
+                and ((tl and g['tk'] and sim(tl, g['tk']) >= 0.8) or (not tl and nombres & apell(g['responsable'])))]
         if len(cand) == 1:
             g = cand[0]; g['codigo'] = L['codigo']; g['ck'] = k; g['codigo_listado'] = True
             codigo_listado.append(dict(motivo='Código asignado desde el listado de la agencia', codigo=L['codigo'], titulo=g['titulo'][:120], filas=str(g['fila']),
-                diferencias=f"listado «{L['responsable']}» / planilla «{g['responsable']}»", conserva='fila de la planilla con el código del listado'))
+                diferencias=f"listado «{L['responsable']}{' / UNAB: ' + L['unab'] if L['unab'] else ''}» / planilla «{g['responsable']}»", conserva='fila de la planilla con el código del listado'))
         else:
             codigo_listado.append(dict(motivo='Código del listado sin fila asignable', codigo=L['codigo'], titulo='', filas=', '.join(str(g['fila']) for g in cand),
                 diferencias=f"listado «{L['responsable']}»; {len(cand)} candidatas", conserva='sin cambios'))
@@ -387,8 +407,8 @@ cons_cod = {codkey(p['codigo']): p for p in cons if p.get('codigo')}
 en_planilla = {g['ck'] for g in regs if g['ck'] and not g.get('codigo_listado')}
 for L in {x['codigo']: x for x in listado}.values():
     q = cons_cod.get(codkey(L['codigo']))
-    if q and codkey(L['codigo']) not in en_planilla and q.get('responsable') and not (apell(L['responsable']) & apell(q['responsable'])):
-        fusiones.append(dict(motivo='Postulante del listado distinto del responsable registrado', codigo=L['codigo'], titulo=q['titulo'][:120], filas='',
+    if q and codkey(L['codigo']) not in en_planilla and q.get('responsable') and not ((apell(L['responsable']) | apell(L['unab'])) & apell(q['responsable'])):
+        fusiones.append(dict(motivo='Director/a del listado distinto del responsable UNAB', codigo=L['codigo'], titulo=q['titulo'][:120], filas='',
             diferencias=f"listado «{L['responsable']}» / conjunto validado «{q['responsable']}»", conserva='código y responsable validados'))
 cons_tit = collections.defaultdict(list)
 for p in cons: cons_tit[tkey(p['titulo'])].append(p)
@@ -486,7 +506,7 @@ for g in regs:
     tomados[m['id']] = list(g['filas'])
     rell, conf = [], []
     for k in RELLENABLES:
-        if k in p and (m.get(k) in (None, '')):
+        if k in p and (m.get(k) in (None, '', 'Sin información', 'Sin dato')) and p[k] not in ('Sin información', 'Sin dato'):
             if k in ('monto', 'fase', 'termino', 'dur') and m['estado'] != 'Adjudicado': continue
             m[k] = p[k]; rell.append(f"{k} = {p[k]}")
     if p.get('codigo') and m.get('codigo') and codkey(p['codigo']) != codkey(m['codigo']):
