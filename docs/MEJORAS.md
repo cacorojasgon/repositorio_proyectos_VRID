@@ -24,7 +24,7 @@ Las mejoras se ordenan por horizonte. Cada una indica el hallazgo que atiende (v
 | 2.2 | Historial de cambios por registro. | M8 | Hecho en 0.3.0 (colección `historial` con autoría). Falta derivar tiempos de ciclo. |
 | 2.3 | Filtros plegables en móvil. | B8 | Solo CSS y un botón. |
 | 2.4 | Título y período de la cabecera tomados de los datos, no fijos en el HTML. | Reutilización | Permite usar la misma página en convocatorias siguientes. |
-| 2.5 | Importación de la nómina de resultados de la agencia (CSV) con cruce por folio. | M10 | Hecho en 0.7.0: «Carga masiva» con planilla CSV, cruce por ID o código y revisión antes de guardar. |
+| 2.5 | Importación de la nómina de resultados de la agencia (CSV) con cruce por folio. | M10 | Hecho en 0.7.0: «Carga masiva» con planilla CSV, cruce por ID o código y revisión antes de guardar. En 0.8.0 la misma planilla actualiza los datos de fallo y lista de espera de la convocatoria. |
 | 2.6 | Verificar en el entorno de artefactos si el HTML publicado arrastra nodos inyectados. | B7 | Sin objeto desde 0.3.0: los datos ya no se guardan en el HTML. |
 | 2.7 | Generar obligaciones desde los requisitos de la convocatoria al adjudicar (una por línea de «Requisitos», con fecha a completar). | C13 | Reduce la carga inicial y el olvido de hitos. |
 | 2.8 | Vista por persona responsable: tareas y obligaciones abiertas de cada quien. | M9 | Solo lectura sobre los datos actuales. |

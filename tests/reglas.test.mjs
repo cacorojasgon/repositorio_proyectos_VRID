@@ -104,6 +104,35 @@ test('carga masiva por planilla CSV: actualiza por ID o código, agrega nuevas y
   assert.match(R.cargaCSV('Código;Título\nNUEVO02;Sin convocatoria\n', D, id).errores[0], /postulación nueva sin Convocatoria, Rol UNAB, Resultado/);
 });
 
+test('carga masiva por planilla CSV: datos de la convocatoria de cada fila', () => {
+  const D = ejemplo(); const id = (c, u) => (c && !u.has(c) ? c : 'p-nuevo');
+  // Activación de lista de espera: el proyecto pasa a adjudicado y la convocatoria registra las posiciones activadas.
+  // Basta el valor nuevo en una fila; la otra fila trae el vigente o nada.
+  const csv = 'ID;Resultado;Adjudicado por activación de lista de espera;Posiciones de lista de espera ya activadas;Nota de corte;Resolución de fallo\n' +
+    'DEMO26F01;Adjudicado;Sí;3;;\n' +
+    'DEMO26F03;;;;4,8;\n' +
+    'DEMO25F07;;;;;(borrar)\n';
+  const r = R.cargaCSV(csv, D, id);
+  assert.equal(r.errores.length, 0, r.errores.join('; '));
+  assert.equal(r.cambios.length, 1); assert.equal(r.cambios[0].rec.origenLE, true);
+  assert.equal(r.sinCambio, 1, 'la fila con la nota de corte vigente no cambia nada');
+  const f26 = r.convs.find(c => c.id === 'fonis-2026'), f25 = r.convs.find(c => c.id === 'fonis-2025');
+  assert.equal(f26.rec.activadosLE, 3); assert.equal(f26.rec.corte, 4.8); assert.equal(f26.dif.length, 1);
+  assert.equal(f25.rec.resolucion, undefined, '«(borrar)» vacía el campo de la convocatoria');
+  // Una fila sin ID ni código, solo con la convocatoria, la actualiza sin tocar postulaciones.
+  const s = R.cargaCSV('Convocatoria;Nota de corte;Lista de espera (total concurso)\nIDeA I+D 2025;5,1;12\n', D, id);
+  assert.equal(s.errores.length, 0, s.errores.join('; ')); assert.equal(s.cambios.length, 0);
+  assert.equal(s.convs[0].rec.corte, 5.1); assert.equal(s.convs[0].rec.leTotal, 12);
+  // Dos valores nuevos distintos para la misma convocatoria, o un valor inválido, impiden la carga.
+  const e = R.cargaCSV('ID;Nota de corte\nDEMO26F01;4,9\nDEMO26F03;5\n', D, id);
+  assert.equal(e.errores.length, 1); assert.match(e.errores[0], /Fila 3: Nota de corte de «FONIS 2026» difiere del valor de la fila 2/);
+  assert.match(R.cargaCSV('ID;Total lista de espera\nDEMO26F01;muchos\n', D, id).errores[0], /no es un entero/);
+  // El apóstrofo con que la exportación neutraliza fórmulas no entra a la base.
+  assert.equal(R.cargaCSV("ID;Observaciones\nDEMO26F01;'=1+1\n", D, id).cambios[0].rec.obs, '=1+1');
+  assert.match(R.cargaCSV('Convocatoria;Título\nFONIS 2026;X\n', D, id).errores[0], /Falta la columna ID o Código/);
+  assert.match(R.cargaCSV('Convocatoria;Título;Nota de corte\nFONIS 2026;X;5\n', D, id).errores[0], /Fila 2: sin ID ni código/);
+});
+
 test('fechas: suma de meses con fin de mes e inicio estimado', () => {
   assert.equal(R.sumarMeses('2027-03-31', -1), '2027-02-28');
   assert.equal(R.inicioEstimado({ termino: '2027-06-30', dur: 24 }), '2025-06-30');

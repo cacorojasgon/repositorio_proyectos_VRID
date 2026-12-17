@@ -161,7 +161,10 @@
   /* ---------- Carga masiva desde una planilla (CSV) ----------
      Actualiza o agrega postulaciones. Cada fila se identifica por la columna ID o, si no la trae, por el código
      de la agencia; sin coincidencia se crea una postulación nueva (requiere título, convocatoria, rol y resultado).
-     Una celda vacía no cambia nada; «(borrar)» vacía el campo. Las columnas que no corresponden a un campo se ignoran. */
+     Una celda vacía no cambia nada; «(borrar)» vacía el campo. Las columnas que no corresponden a un campo se ignoran.
+     Las columnas de convocatoria (fallo y lista de espera) se aplican a la convocatoria de la fila: basta escribir el
+     valor nuevo en una fila; si dos filas traen valores nuevos distintos para la misma convocatoria, es un error.
+     Una fila sin ID ni código, solo con la convocatoria, actualiza únicamente la convocatoria. */
   const nh = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
   function parseCSV(texto) {
     const t = String(texto || '').replace(/^\uFEFF/, '');
@@ -184,15 +187,24 @@
     convocatoria: 'conv', titulo: 'titulo', revdgi: 'revisora', revisora: 'revisora', revisoradgi: 'revisora', gestoraditt: 'gestora', gestora: 'gestora',
     duracion: 'dur', terminooficial: 'termino', nuevafechadetermino: 'nuevaTermino', informefinal: 'informeFinal', situacionsc: 'sc',
     observaciones: 'obs', resolucion: 'rexAdj', ranking: 'ranking', rol: 'rol', rolunab: 'rol', region: 'region', entidades: 'entidades' };
+  // Campos de la convocatoria que admite la planilla; en la cabecera interna van con el prefijo «c:».
+  const CONV_CSV = ['cierre', 'resolucion', 'adjTotal', 'leTotal', 'activadosLE', 'corte', 'notaLE'];
+  const ALIAS_CONV_CSV = { resoluciondefallo: 'resolucion', resolucionfallo: 'resolucion', notadecorte: 'corte', corte: 'corte',
+    totaladjudicados: 'adjTotal', adjudicadostotal: 'adjTotal', totallistadeespera: 'leTotal', listadeesperatotal: 'leTotal',
+    posicionesactivadas: 'activadosLE', posicionesleactivadas: 'activadosLE', activadosle: 'activadosLE', cierre: 'cierre',
+    cierredepostulacion: 'cierre', notaslistadeespera: 'notaLE', notassobrelalistadeespera: 'notaLE' };
   function columnaCSV(h) {
     const k = nh(h); if (!k) return null;
     if (ALIAS_CSV[k]) return ALIAS_CSV[k];
     const c = SCHEMA.proyectos.campos.find(c => nh(c.k) === k || nh(c.l) === k);
-    return c ? c.k : null;
+    if (c) return c.k;
+    if (ALIAS_CONV_CSV[k]) return 'c:' + ALIAS_CONV_CSV[k];
+    const cc = SCHEMA.convocatorias.campos.find(c => CONV_CSV.includes(c.k) && nh(c.l) === k);
+    return cc ? 'c:' + cc.k : null;
   }
   const BORRAR = '(borrar)';
   function valorCSV(c, s, D) {
-    const t = s.trim();
+    const t = s.trim().replace(/^'(?=[=+\-@])/, ''); // revierte la neutralización de fórmulas de celdaCSV
     switch (c.t) {
       case 'num': case 'entero': {
         let x = t.replace(/[$\s]/g, '');
@@ -219,27 +231,34 @@
       default: return { v: t };
     }
   }
-  /* D: datos actuales {convocatorias, proyectos}. nuevoId(codigo, usados): identificador para una postulación nueva. */
+  /* D: datos actuales {convocatorias, proyectos}. nuevoId(codigo, usados): identificador para una postulación nueva.
+     Devuelve cambios (postulaciones) y convs (convocatorias), cada uno con su registro completo y las diferencias. */
   function cargaCSV(texto, D, nuevoId) {
-    const filas = parseCSV(texto), errores = [], cambios = [];
-    if (filas.length < 2) return { errores: ['La planilla no tiene filas de datos'], cambios, ignoradas: [], sinCambio: 0 };
+    const filas = parseCSV(texto), errores = [], cambios = [], convs = [];
+    if (filas.length < 2) return { errores: ['La planilla no tiene filas de datos'], cambios, convs, ignoradas: [], sinCambio: 0 };
     const cab = filas[0].map(columnaCSV), ignoradas = filas[0].filter((h, i) => h.trim() && !cab[i]);
-    if (!cab.includes('id') && !cab.includes('codigo')) return { errores: ['Falta la columna ID o Código'], cambios, ignoradas, sinCambio: 0 };
+    const conCampoConv = cab.some(k => k && k.startsWith('c:'));
+    if (!cab.includes('id') && !cab.includes('codigo') && !(conCampoConv && cab.includes('conv')))
+      return { errores: ['Falta la columna ID o Código (o Convocatoria, si solo cambian datos de la convocatoria)'], cambios, convs, ignoradas, sinCambio: 0 };
     const campos = Object.fromEntries(SCHEMA.proyectos.campos.map(c => [c.k, c]));
+    const camposConv = Object.fromEntries(SCHEMA.convocatorias.campos.map(c => [c.k, c]));
     const P = D.proyectos || [], porId = new Map(P.map(p => [p.id, p])), usados = new Set(P.map(p => p.id)), vistos = new Set();
+    const C = D.convocatorias || [], convPorId = new Map(C.map(c => [c.id, c]));
+    const pendConv = new Map(); // id de convocatoria → { campo: { v, fila } }
     let sinCambio = 0;
     filas.slice(1).forEach((f, i) => {
       const n = i + 2, val = k => { const j = cab.indexOf(k); return j < 0 ? '' : String(f[j] ?? '').trim(); };
-      let base = null;
+      let base = null, soloConv = false;
       if (val('id')) { base = porId.get(val('id')); if (!base) { errores.push(`Fila ${n}: no existe una postulación con ID «${val('id')}»`); return; } }
       else if (val('codigo')) {
         const m = P.filter(p => p.codigo && nh(p.codigo) === nh(val('codigo')));
         if (m.length > 1) { errores.push(`Fila ${n}: el código «${val('codigo')}» está en ${m.length} postulaciones; use la columna ID`); return; }
         base = m[0] || null;
-      } else { errores.push(`Fila ${n}: sin ID ni código`); return; }
+      } else if (val('conv') && cab.every((k, j) => !k || k === 'conv' || k.startsWith('c:') || !String(f[j] ?? '').trim())) soloConv = true;
+      else { errores.push(`Fila ${n}: sin ID ni código`); return; }
       const rec = base ? { ...base } : {}, dif = [], errFila = [];
       cab.forEach((k, j) => {
-        if (!k || k === 'id') return;
+        if (!k || k === 'id' || k.startsWith('c:')) return;
         const s = String(f[j] ?? '').trim(); if (!s) return;
         const c = campos[k]; if (!c) return;
         if (s.toLowerCase() === BORRAR) { if (c.req) errFila.push(`${c.l}: es obligatorio`); else if (!vacio(rec[k])) { dif.push({ k, l: c.l, antes: rec[k], despues: '' }); delete rec[k]; } return; }
@@ -247,7 +266,7 @@
         if (r.e) { errFila.push(`${c.l}: ${r.e}`); return; }
         if (rec[k] !== r.v) { dif.push({ k, l: c.l, antes: rec[k] ?? '', despues: r.v }); rec[k] = r.v; }
       });
-      if (!base) {
+      if (!base && !soloConv) {
         const falta = ['titulo', 'conv', 'rol', 'estado'].filter(k => vacio(rec[k])).map(k => campos[k].l);
         if (falta.length) errFila.push(`postulación nueva sin ${falta.join(', ')}`);
         if (!errFila.length) { rec.id = nuevoId(rec.codigo, usados); usados.add(rec.id); }
@@ -256,12 +275,39 @@
         if (vistos.has(rec.id)) errFila.push('la postulación ya viene en otra fila');
         else errFila.push(...erroresRegistro('proyectos', rec, (col, id) => (D[col] || []).some(x => x.id === id)));
       }
+      // Datos de la convocatoria de la fila: solo cuentan los valores distintos de los vigentes.
+      let cambiaConv = false;
+      const cv = convPorId.get(rec.conv);
+      if (cv) cab.forEach((k, j) => {
+        if (!k || !k.startsWith('c:')) return;
+        const s = String(f[j] ?? '').trim(); if (!s) return;
+        const c = camposConv[k.slice(2)];
+        let v;
+        if (s.toLowerCase() === BORRAR) v = '';
+        else { const r = valorCSV(c, s, D); if (r.e) { errFila.push(`${c.l}: ${r.e}`); return; } v = r.v; }
+        if ((cv[c.k] ?? '') === v) return;
+        const pend = pendConv.get(cv.id) || {}, previo = pend[c.k];
+        if (previo && previo.v !== v) { errFila.push(`${c.l} de «${cv.nombre}» difiere del valor de la fila ${previo.fila}`); return; }
+        if (!previo) { pend[c.k] = { v, fila: n }; pendConv.set(cv.id, pend); }
+        cambiaConv = true;
+      });
       if (errFila.length) { errores.push(...errFila.map(e => `Fila ${n}: ${e}`)); return; }
+      if (soloConv) { if (!cambiaConv) sinCambio++; return; }
       vistos.add(rec.id);
-      if (base && !dif.length) { sinCambio++; return; }
+      if (base && !dif.length) { if (!cambiaConv) sinCambio++; return; }
       cambios.push({ fila: n, id: rec.id, nuevo: !base, rec, dif });
     });
-    return { errores, cambios, ignoradas, sinCambio };
+    for (const [id, pend] of pendConv) {
+      const rec = { ...convPorId.get(id) }, dif = [];
+      for (const [k, { v }] of Object.entries(pend)) {
+        dif.push({ k, l: camposConv[k].l, antes: rec[k] ?? '', despues: v });
+        if (v === '') delete rec[k]; else rec[k] = v;
+      }
+      const E = erroresRegistro('convocatorias', rec, () => true);
+      if (E.length) errores.push(...E.map(e => `Convocatoria «${rec.nombre}»: ${e}`));
+      else convs.push({ id, rec, dif });
+    }
+    return { errores, cambios, convs, ignoradas, sinCambio };
   }
 
   /* ---------- Validación ---------- */
