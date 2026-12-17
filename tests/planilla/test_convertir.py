@@ -205,5 +205,87 @@ class Conversor(unittest.TestCase):
         self.assertEqual(len([q for q in self.D['proyectos'] if q.get('codigo') == 'ID99I10003']), 1)
         self.assertIn('Postulados filas', p['obs'])
 
+# Ajustes explícitos por fila (--ajustes): filas 2 a 7 de esta planilla.
+POST_AJ = [
+    # 2) Validado con título provisorio: la planilla lo completa.
+    fila_p(**{'ESTADO': 'NO ADJUDICADO', 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2025, 'Nombre de concurso': 'FONIS',
+              'Título del Proyecto': 'Estudio ficticio de adherencia en atención primaria', 'Folio / Código Proyecto': 'SA99I0002', 'Investigador encargado': 'Soto, Luis'}),
+    # 3) Sin marca SINE/SPR: se incluye por ajuste.
+    fila_p(**{'ESTADO': 'NO ADJUDICADO', 'SINE / SPR': None, 'Adjudicación (Si / No)': 'NO', 'Año postulación': 2026,
+              'Nombre de concurso': 'FONDEF INVESTIGACIÓN TECNOLÓGICA', 'Título del Proyecto': 'Herramienta ficticia sin clasificación', 'Investigador encargado': 'Paz, Olga'}),
+    # 4) y 5) La misma postulación registrada en dos concursos: la fila 4 se excluye.
+    fila_p(**{'ESTADO': 'POSTULADO', 'Adjudicación (Si / No)': 'PENDIENTE', 'Año postulación': 2026, 'Nombre de concurso': 'CONCURSO REGIONAL FICTICIO',
+              'Nombre Institución': 'ENTIDAD FICTICIA', 'Título del Proyecto': 'Estrategia ficticia regional', 'Investigador encargado': 'Ríos, Juan'}),
+    fila_p(**{'ESTADO': 'POSTULADO', 'Adjudicación (Si / No)': 'PENDIENTE', 'Año postulación': 2026, 'Nombre de concurso': 'LÍNEA FICTICIA DEL CONCURSO',
+              'Nombre Institución': 'ENTIDAD FICTICIA', 'Título del Proyecto': 'Estrategia ficticia regional', 'Investigador encargado': 'Ríos, Juan'}),
+    # 6) y 7) «Pendiente» en la planilla, presentadas según otra fuente.
+    fila_p(**{'ESTADO': 'PENDIENTE', 'Año postulación': 2026, 'Nombre de concurso': 'CONVOCATORIA FICTICIA', 'Nombre Institución': 'SERVICIO FICTICIO',
+              'Título del Proyecto': 'Evaluación ficticia de riesgos laborales', 'Investigador encargado': 'Leal, Ema'}),
+    fila_p(**{'ESTADO': 'PENDIENTE', 'Año postulación': 2026, 'Nombre de concurso': 'CONVOCATORIA FICTICIA', 'Nombre Institución': 'SERVICIO FICTICIO',
+              'Título del Proyecto': 'Modelo ficticio de prevención', 'Investigador encargado': 'Cruz, Leo'}),
+]
+AJUSTES = ('fila,accion,valor,motivo\n3,incluir,SPR,fondo de I+D sin marca\n4,excluir,,duplicado de la fila 5\n'
+           '6,estado,En evaluación,presentada según el informe\n7,estado,En evaluación,presentada según el informe\n6,cierre,2099-09-04,cierre publicado\n')
+VALIDADO_AJ = {**VALIDADO, 'proyectos': [{**VALIDADO['proyectos'][0], 'titulo': '(Título no registrado en nómina)'}]}
+
+class Ajustes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(prefix='planilla-aj-')
+        wb = Workbook(); wb.remove(wb.active)
+        ws = wb.create_sheet('Postulados'); ws.append(COL_P)
+        for f in POST_AJ: ws.append(f)
+        ws = wb.create_sheet('Adjudicados'); ws.append(COL_A); ws.append(['', 'titulo_proyecto', 'folio'] + [''] * (len(COL_A) - 3))
+        cls.xlsx = os.path.join(cls.dir, 'planilla.xlsx'); wb.save(cls.xlsx)
+        val = os.path.join(cls.dir, 'validado.json')
+        with open(val, 'w', encoding='utf-8') as f: json.dump(VALIDADO_AJ, f)
+        cls.aj = os.path.join(cls.dir, 'ajustes.csv')
+        with open(cls.aj, 'w', encoding='utf-8') as f: f.write(AJUSTES)
+        def correr(validado, salida, *extra):
+            r = subprocess.run([sys.executable, CONVERSOR, '--planilla', cls.xlsx, '--validado', validado, '--salida', salida,
+                                '--hoy', '2026-12-17', '--sin-informe', *extra], capture_output=True, text=True)
+            return r
+        # Primera carga sin ajustes; luego la base editada a mano en un registro, y una segunda carga con ajustes.
+        cls.s1 = os.path.join(cls.dir, 's1'); cls.r1 = correr(val, cls.s1)
+        base = json.loads(leer(os.path.join(cls.s1, 'conjunto-completo.json')))
+        for p in base['proyectos']:
+            if p['titulo'] == 'Modelo ficticio de prevención': p['estado'] = 'No adjudicado'
+        cls.base = os.path.join(cls.dir, 'base.json')
+        with open(cls.base, 'w', encoding='utf-8') as f: json.dump(base, f)
+        cls.s2 = os.path.join(cls.dir, 's2'); cls.r2 = correr(cls.base, cls.s2, '--ajustes', cls.aj)
+        cls.correr = staticmethod(correr)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def test_titulo_provisorio_se_completa(self):
+        self.assertEqual(self.r1.returncode, 0, self.r1.stdout + self.r1.stderr)
+        D = json.loads(leer(os.path.join(self.s1, 'conjunto-completo.json')))
+        self.assertEqual(next(p for p in D['proyectos'] if p['id'] == 'SA99I0002')['titulo'], 'Estudio ficticio de adherencia en atención primaria')
+
+    def test_ajustes_incluyen_excluyen_y_fijan_estado_y_cierre(self):
+        self.assertEqual(self.r2.returncode, 0, self.r2.stdout + self.r2.stderr)
+        I = json.loads(leer(os.path.join(self.s2, 'carga-masiva-importar.json')))
+        D = json.loads(leer(os.path.join(self.s2, 'conjunto-completo.json')))
+        K = json.loads(leer(os.path.join(self.s2, 'conciliacion.json')))
+        tit = {p['titulo']: p for p in D['proyectos']}
+        self.assertIn('Herramienta ficticia sin clasificación', {p['titulo'] for p in I['proyectos']})
+        # La fila excluida ya estaba en la base: no se borra, se informa para eliminarla a mano.
+        dup = [p for p in D['proyectos'] if p['titulo'] == 'Estrategia ficticia regional']
+        self.assertEqual(len(dup), 2)
+        self.assertEqual(len([c for c in K['conflictos'] if c['tipo'] == 'Eliminar a mano']), 1)
+        # El ajuste de estado cambia lo que venía de la planilla, pero no lo editado en la herramienta.
+        self.assertEqual(tit['Evaluación ficticia de riesgos laborales']['estado'], 'En evaluación')
+        self.assertEqual(tit['Modelo ficticio de prevención']['estado'], 'No adjudicado')
+        conv = next(c for c in D['convocatorias'] if c['id'] == tit['Evaluación ficticia de riesgos laborales']['conv'])
+        self.assertEqual(conv['cierre'], '2099-09-04')
+
+    def test_ajuste_invalido_detiene_la_carga(self):
+        malo = os.path.join(self.dir, 'malo.csv')
+        with open(malo, 'w', encoding='utf-8') as f: f.write('fila,accion,valor,motivo\n3,estado,Aprobado,\n')
+        r = self.correr(self.base, os.path.join(self.dir, 's3'), '--ajustes', malo)
+        self.assertNotEqual(r.returncode, 0); self.assertIn('no es un estado', r.stderr)
+
 if __name__ == '__main__':
     unittest.main()

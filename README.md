@@ -86,6 +86,17 @@ python3 scripts/planilla/convertir.py --planilla data/privado/planilla.xlsx --va
 
 Requiere Python 3 con las dependencias de `scripts/planilla/requirements.txt`. Con `--codigos data/privado/codigos.csv` (columnas `codigo,responsable` y, opcionales, `responsable_unab` y `titulo`; por ejemplo, el listado de carpetas de postulación de la agencia) asigna el código a las filas que no lo tienen cuando hay una sola candidata del mismo concurso, año y apellido. Cuando el proyecto lo dirige otra institución, la carpeta lleva el nombre de su director: `responsable_unab` o `titulo` indican la equivalencia y permiten unir filas del mismo proyecto registradas con otro título. Si quien figura en el listado no coincide con el responsable UNAB, solo se informa. Entregue el mismo listado en cada carga, porque guarda esas equivalencias. Para no perder ediciones hechas en la herramienta, use como `--validado` una exportación JSON reciente en lugar del consolidado original.
 
+Con `--ajustes data/privado/ajustes.csv` (columnas `fila,accion,valor,motivo`, donde `fila` es la de la hoja Postulados) se registran decisiones tomadas con otras fuentes, como un informe de hitos:
+
+| Acción | Valor | Efecto |
+|---|---|---|
+| `excluir` | — | La fila no se carga, por ejemplo un duplicado. Si ya estaba en la base, el libro de revisión pide eliminarla a mano. |
+| `incluir` | `SPR` o `PDC` | Carga una fila que no tiene esa marca en la columna SINE / SPR. |
+| `estado` | un estado de la herramienta | Reemplaza el estado que resulta de la planilla. En un proyecto ya cargado solo se aplica si conserva el estado que venía de la planilla, para no deshacer ediciones hechas en la herramienta. |
+| `cierre` | `AAAA-MM-DD` | Fecha de cierre de la convocatoria de la fila, si no tiene una. |
+
+Cada ajuste queda en la hoja Decisiones con su motivo, y un ajuste mal escrito detiene la carga. Entregue el mismo archivo en cada carga.
+
 - Incluye las filas SPR y las PDC (SINE/SPR = «No aplica»); deja fuera las SINE.
 - Prioridad: el conjunto validado prevalece; luego, la hoja Adjudicados; por último, Postulados. Un proyecto que figura en Adjudicados queda adjudicado.
 - Cruza por código, título y responsable; fusiona filas duplicadas, separa códigos repetidos en proyectos distintos y enlaza las repostulaciones.
@@ -97,7 +108,7 @@ En la carpeta de salida quedan:
 - `conjunto-completo.json` y `validacion.txt`: el conjunto resultante y sus avisos de calidad.
 - `carga-masiva-conciliacion.xlsx`: reglas aplicadas, cada decisión y los casos por verificar antes de importar.
 
-Proyectos que ya están en la base: el conversor los reconoce por identificador, código, título o responsable y no los duplica. Sus valores no se sobrescriben: la planilla solo completa campos vacíos, y cualquier diferencia (por ejemplo, un estado distinto) queda en la hoja Decisiones para corregirla en la herramienta. Los proyectos nuevos reciben un identificador estable (el código de la agencia o un resumen de sus datos), de modo que una nueva corrida con una exportación reciente produce un archivo vacío si nada cambió.
+Proyectos que ya están en la base: el conversor los reconoce por identificador, código, título o responsable y no los duplica. Sus valores no se sobrescriben: la planilla solo completa campos vacíos o títulos provisorios (por ejemplo, «Título no informado…»), y cualquier diferencia (por ejemplo, un estado distinto) queda en la hoja Decisiones para corregirla en la herramienta. Los proyectos nuevos reciben un identificador estable (el código de la agencia o un resumen de sus datos), de modo que una nueva corrida con una exportación reciente produce un archivo vacío si nada cambió.
 
 ### Otras formas de uso
 

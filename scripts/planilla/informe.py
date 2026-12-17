@@ -36,7 +36,7 @@ for x in K['nuevos']:
     if x['estado'] == 'Adjudicado' and x['fase'] == 'Sin información':
         por_verificar.append(dict(id=x['id'], motivo='Adjudicado sin fechas ni vigencia: fase «Sin información».', filas=x['filas'], titulo=x['titulo']))
 for c in K['conflictos']:
-    if c['tipo'] in ('Estado contradictorio', 'Resultado inferido', 'Sin resultado', 'Estado no reconocido'):
+    if c['tipo'] in ('Estado contradictorio', 'Resultado inferido', 'Sin resultado', 'Estado no reconocido', 'Eliminar a mano'):
         por_verificar.append(dict(id=c['codigo'], motivo=f"{c['tipo']}: {c['detalle']} Decisión: {c['decision']}", filas='', titulo=c['titulo']))
 for c in K['coinc']:
     if c['via'] not in ('código', 'título', 'identificador'):
@@ -63,9 +63,10 @@ T = [
  '· No se importan RUT, dígito verificador ni género de las personas.',
  '',
  'Reglas de prioridad',
- '1. Consolidado validado. Si un proyecto está en el consolidado, se conservan todos sus valores. La planilla solo completa campos vacíos (responsable, región, fuente y, si está adjudicado, monto, fase, término y duración), y cada diferencia queda en la hoja Decisiones.',
+ '1. Consolidado validado. Si un proyecto está en el consolidado, se conservan todos sus valores. La planilla solo completa campos vacíos (responsable, región, fuente, título provisorio y, si está adjudicado, monto, fase, término y duración), y cada diferencia queda en la hoja Decisiones.',
  '2. Hoja Adjudicados. Si un proyecto figura en esa hoja, queda «Adjudicado» aunque Postulados diga otra cosa. La vigencia de Adjudicados decide la fase (Sí = Vigente, No = Cerrado).',
  '3. Hoja Postulados, para lo demás.',
+ *([f"4. Ajustes explícitos ({len(K.get('ajustes', []))}): excluyen o incluyen filas, fijan estados y fechas de cierre; cada uno queda en la hoja Decisiones con su motivo. Un registro validado solo toma el estado del ajuste si conserva el que venía de la planilla."] if K.get('ajustes') else []),
  '',
  'Cruce y deduplicación',
  '· Con el consolidado: por código (tolerando confusiones I/1 y O/0), luego por título (también el título abreviado del consolidado) y, dentro de la misma convocatoria, por responsable. Cada registro del consolidado se empareja una sola vez.',
