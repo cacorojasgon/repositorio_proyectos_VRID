@@ -602,7 +602,12 @@ for tk, L in grupos.items():
     for (y0, p0), (y1, p1) in zip(L, L[1:]):
         if y1 > y0 and not p1.get('antecedente') and p1['id'] != p0['id']:
             p1['antecedente'] = p0['id']; rep += 1
-            if p0['estado'] in ('No adjudicado', 'Lista de espera') and not p0.get('repostulacion'): p0['repostulacion'] = 'Sí postuló'
+# La postulación anterior de una repostulación queda con «Sí postuló» si no tiene el dato.
+todos = {p['id']: p for p in cons + [p for _, p in nuevos]}
+for p1 in todos.values():
+    p0 = todos.get(p1.get('antecedente'))
+    if p0 and p0['estado'] in ('No adjudicado', 'Lista de espera') and p0.get('repostulacion') in (None, '', 'Por confirmar'):
+        p0['repostulacion'] = 'Sí postuló'
 
 # Fechas de cierre por ajuste: solo completan una convocatoria sin fecha.
 for g in regs:
