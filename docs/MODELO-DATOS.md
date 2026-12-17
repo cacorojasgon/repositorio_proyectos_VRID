@@ -78,6 +78,7 @@ Importar agrega o reemplaza por `id` y no borra lo que no viene en el archivo. U
 | entidades | Entidades beneficiarias | texto largo (hasta 4000) |  |
 | region | Región sede | texto (hasta 300) |  |
 | revisora | Revisora DGI | texto (hasta 300) |  |
+| gestora | Gestora DITT responsable | texto (hasta 300) |  |
 | envio | Fecha de envío a la agencia | fecha AAAA-MM-DD |  |
 | antecedente | Postulación anterior (repostulación de) | id de proyectos |  |
 | Sección «Resultado» | | | |

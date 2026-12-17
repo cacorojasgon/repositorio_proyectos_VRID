@@ -45,7 +45,7 @@ export function convertirPostulaciones(S) {
     const id = folio && R.RE_ID.test(folio) && !usados.has(folio) ? folio : 'pos-' + p.id;
     usados.add(id); mapaProy[p.id] = id;
     out.proyectos.push(limpiar({ id, codigo: folio, conv: mapaConv[p.conv], titulo: p.titulo, responsable: p.ir, rol: ROL_POST[p.rol] || 'Sin información',
-      entidades: p.entidades, revisora: p.revisora, envio: p.envio, estado: R.ESTADOS.includes(p.estado) ? p.estado : 'En evaluación',
+      entidades: p.entidades, revisora: p.revisora, gestora: p.gestora, envio: p.envio, estado: R.ESTADOS.includes(p.estado) ? p.estado : 'En evaluación',
       nota: numero(p.nota), posLE: entero(p.posLE), ranking: p.ranking, monto: numero(p.monto), obs: p.obs,
       fase: p.estado === 'Adjudicado' ? 'Por iniciar' : '' }));
   }

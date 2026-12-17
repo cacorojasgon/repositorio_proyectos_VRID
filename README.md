@@ -11,7 +11,7 @@ Cada persona ingresa con su cuenta institucional. Todas trabajan sobre los mismo
 | Sección | Para qué sirve |
 |---|---|
 | Resumen | Panorama de postulaciones, adjudicaciones, cartera en ejecución y pendientes próximos |
-| Postulaciones | Resultado de cada proyecto por convocatoria, con filtros por estado y rol institucional |
+| Postulaciones | Resultado de cada proyecto por convocatoria, con filtros por estado y rol institucional, revisora DGI y gestora DITT responsable; carga masiva de correcciones y resoluciones |
 | Listas de espera | Posición vigente de cada proyecto y distancia a la nota de corte |
 | Cartera en ejecución | Proyectos adjudicados por instrumento y concurso, con su fase, plazos y situación |
 | Obligaciones, alertas y riesgos | Informes, rendiciones y otros compromisos con el financiador, y señales de atención |
@@ -30,6 +30,23 @@ Cada persona ingresa con su cuenta institucional. Todas trabajan sobre los mismo
 - Historial: cada creación, modificación o eliminación queda registrada con su autor y fecha en «Datos e historial».
 
 El permiso de edición lo asigna quien administra la herramienta (ver «Administración»).
+
+## Carga masiva de correcciones y resoluciones
+
+En «Postulaciones», el botón «Carga masiva» (junto a «Agregar postulación») permite actualizar o agregar muchas postulaciones a la vez con una planilla:
+
+1. «Descargar plantilla» entrega un CSV con las postulaciones del filtro actual y su ID. Para cargar una resolución de adjudicación, filtre antes por la convocatoria.
+2. Edite la planilla en Excel y guárdela como CSV. Puede borrar las columnas que no cambia o usar una planilla propia con columnas como Código, Resultado, Posición LE, Nota o Monto.
+3. «Cargar planilla CSV» muestra cada cambio antes de guardar. Si hay errores, no se guarda nada y se indica la fila y el campo.
+
+Reglas de la planilla:
+
+- Cada fila se identifica por la columna ID o, si no la trae, por el código de la agencia. Sin coincidencia, la fila se agrega como postulación nueva; para eso necesita título, convocatoria, rol UNAB y resultado.
+- Una celda vacía no cambia nada. Para vaciar un campo, escriba «(borrar)».
+- Las fechas pueden ir como DD-MM-AAAA o AAAA-MM-DD, y los montos con o sin separador de miles.
+- Las columnas que no corresponden a un campo, como «Tareas abiertas», se ignoran.
+
+Para cargas completas desde la planilla de proyectos se usa el archivo JSON que genera el conversor (ver «Carga masiva desde la planilla de proyectos»), que también se importa desde ese botón.
 
 ## Respaldo de los datos
 
@@ -85,6 +102,8 @@ python3 scripts/planilla/convertir.py --planilla data/privado/planilla.xlsx --va
 ```
 
 Requiere Python 3 con las dependencias de `scripts/planilla/requirements.txt`. Con `--codigos data/privado/codigos.csv` (columnas `codigo,responsable` y, opcionales, `responsable_unab` y `titulo`; por ejemplo, el listado de carpetas de postulación de la agencia) asigna el código a las filas que no lo tienen cuando hay una sola candidata del mismo concurso, año y apellido. Cuando el proyecto lo dirige otra institución, la carpeta lleva el nombre de su director: `responsable_unab` o `titulo` indican la equivalencia y permiten unir filas del mismo proyecto registradas con otro título. Si quien figura en el listado no coincide con el responsable UNAB, solo se informa. Entregue el mismo listado en cada carga, porque guarda esas equivalencias. Para no perder ediciones hechas en la herramienta, use como `--validado` una exportación JSON reciente en lugar del consolidado original.
+
+Con `--gestoras data/privado/gestoras.csv` (columnas `sigla,nombre`) completa la gestora DITT responsable a partir de las siglas de la columna «Gestor Tecnológico»; las siglas sin nombre se informan en el libro de revisión.
 
 Con `--ajustes data/privado/ajustes.csv` (columnas `fila,accion,valor,motivo`, donde `fila` es la de la hoja Postulados) se registran decisiones tomadas con otras fuentes, como un informe de hitos:
 

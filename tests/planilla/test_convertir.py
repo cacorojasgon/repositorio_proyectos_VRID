@@ -223,7 +223,7 @@ POST_AJ = [
     fila_p(**{'ESTADO': 'PENDIENTE', 'Año postulación': 2026, 'Nombre de concurso': 'CONVOCATORIA FICTICIA', 'Nombre Institución': 'SERVICIO FICTICIO',
               'Título del Proyecto': 'Evaluación ficticia de riesgos laborales', 'Investigador encargado': 'Leal, Ema'}),
     fila_p(**{'ESTADO': 'PENDIENTE', 'Año postulación': 2026, 'Nombre de concurso': 'CONVOCATORIA FICTICIA', 'Nombre Institución': 'SERVICIO FICTICIO',
-              'Título del Proyecto': 'Modelo ficticio de prevención', 'Investigador encargado': 'Cruz, Leo'}),
+              'Título del Proyecto': 'Modelo ficticio de prevención', 'Investigador encargado': 'Cruz, Leo', 'Gestor Tecnológico': ' YY '}),
 ]
 AJUSTES = ('fila,accion,valor,motivo\n3,incluir,SPR,fondo de I+D sin marca\n4,excluir,,duplicado de la fila 5\n'
            '6,estado,En evaluación,presentada según el informe\n7,estado,En evaluación,presentada según el informe\n6,cierre,2099-09-04,cierre publicado\n')
@@ -253,7 +253,9 @@ class Ajustes(unittest.TestCase):
             if p['titulo'] == 'Modelo ficticio de prevención': p['estado'] = 'No adjudicado'
         cls.base = os.path.join(cls.dir, 'base.json')
         with open(cls.base, 'w', encoding='utf-8') as f: json.dump(base, f)
-        cls.s2 = os.path.join(cls.dir, 's2'); cls.r2 = correr(cls.base, cls.s2, '--ajustes', cls.aj)
+        cls.ges = os.path.join(cls.dir, 'gestoras.csv')
+        with open(cls.ges, 'w', encoding='utf-8') as f: f.write('sigla,nombre\nXX,Gestora ficticia\n')
+        cls.s2 = os.path.join(cls.dir, 's2'); cls.r2 = correr(cls.base, cls.s2, '--ajustes', cls.aj, '--gestoras', cls.ges)
         cls.correr = staticmethod(correr)
 
     @classmethod
@@ -281,6 +283,15 @@ class Ajustes(unittest.TestCase):
         self.assertEqual(tit['Modelo ficticio de prevención']['estado'], 'No adjudicado')
         conv = next(c for c in D['convocatorias'] if c['id'] == tit['Evaluación ficticia de riesgos laborales']['conv'])
         self.assertEqual(conv['cierre'], '2099-09-04')
+
+    def test_gestora_desde_la_sigla(self):
+        D = json.loads(leer(os.path.join(self.s2, 'conjunto-completo.json')))
+        K = json.loads(leer(os.path.join(self.s2, 'conciliacion.json')))
+        tit = {p['titulo']: p for p in D['proyectos']}
+        self.assertEqual(tit['Evaluación ficticia de riesgos laborales']['gestora'], 'Gestora ficticia')
+        self.assertEqual(tit['Estudio ficticio de adherencia en atención primaria']['gestora'], 'Gestora ficticia')  # completa el validado
+        self.assertNotIn('gestora', tit['Modelo ficticio de prevención'])
+        self.assertEqual(K['gestoras_sin_nombre'], {'YY': 1})
 
     def test_ajuste_invalido_detiene_la_carga(self):
         malo = os.path.join(self.dir, 'malo.csv')

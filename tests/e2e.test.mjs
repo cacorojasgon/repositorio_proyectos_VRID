@@ -104,6 +104,30 @@ test('importación con errores no escribe nada', async () => {
   await ctx.close();
 });
 
+test('carga masiva por planilla CSV: revisa los cambios antes de guardar', async () => {
+  const { page, ctx, errores } = await abrir({ seed: EJEMPLO });
+  await ir(page, 'postulaciones');
+  const cab = await page.locator('#main thead').textContent();
+  assert.match(cab, /Rev\. DGI/); assert.match(cab, /Gestora DITT/);
+  await page.getByRole('button', { name: 'Carga masiva' }).click();
+  await page.getByText('Descargar plantilla').waitFor();
+  const csv = 'ID;Resultado;Posición LE;Gestora DITT\r\nDEMO26F03;Lista de espera;9;Gestora ficticia\r\n';
+  await page.locator('#fCsv').setInputFiles({ name: 'resolucion.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await page.getByText(/1 postulaciones con cambios \(3 campos\) y 0 nuevas/).waitFor();
+  assert.equal(await page.evaluate(() => window.__base.escrituras), 0, 'la revisión no escribe');
+  await page.locator('#bCsvOk').click();
+  await page.waitForFunction(() => (window.__base.leer('proyectos', 'DEMO26F03') || {}).gestora === 'Gestora ficticia');
+  const p = await page.evaluate(() => window.__base.leer('proyectos', 'DEMO26F03'));
+  assert.equal(p.estado, 'Lista de espera'); assert.equal(p.posLE, 9);
+  // Una planilla con errores no habilita el guardado.
+  await page.getByRole('button', { name: 'Carga masiva' }).click();
+  await page.locator('#fCsv').setInputFiles({ name: 'mala.csv', mimeType: 'text/csv', buffer: Buffer.from('ID;Resultado\nDEMO26F03;Ganado\n') });
+  await page.getByText(/No se puede cargar: 1 errores/).waitFor();
+  assert.equal(await page.locator('#bCsvOk').count(), 0);
+  assert.deepEqual(errores, []);
+  await ctx.close();
+});
+
 test('ficha del proyecto: ciclo de vida, repostulación vinculada y foco al cerrar', async () => {
   const { page, ctx } = await abrir();
   await ir(page, 'listas-espera');

@@ -61,6 +61,7 @@ T = [
  f"· Planilla de proyectos, hoja Adjudicados: {n['filas_adj']} filas SPR o PDC; todas se encontraron en Postulados.",
  f"· Quedan fuera: {', '.join(f'{v} filas {k}' for k, v in K['excluidas'].items())} (servicios, contratos y licitaciones, o sin clasificación). La hoja oculta Postulados_antiguo no se usa.",
  '· No se importan RUT, dígito verificador ni género de las personas.',
+ *([f"· Siglas de gestora DITT sin nombre en el listado (la gestora queda vacía): {', '.join(f'{k} ({v} filas)' for k, v in K['gestoras_sin_nombre'].items())}."] if K.get('gestoras_sin_nombre') else []),
  '',
  'Reglas de prioridad',
  '1. Consolidado validado. Si un proyecto está en el consolidado, se conservan todos sus valores. La planilla solo completa campos vacíos (responsable, región, fuente, título provisorio y, si está adjudicado, monto, fase, término y duración), y cada diferencia queda en la hoja Decisiones.',

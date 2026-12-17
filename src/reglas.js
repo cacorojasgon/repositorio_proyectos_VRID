@@ -58,6 +58,7 @@
       f('titulo', 'Título', 'largo', { req: true, sec: 'Postulación' }), f('responsable', 'Investigador/a responsable o director/a', 'corto', { sec: 'Postulación' }),
       f('rol', 'Rol UNAB', 'enum', { opts: ROLES, req: true, sec: 'Postulación' }), f('entidades', 'Entidades beneficiarias', 'largo', { sec: 'Postulación' }),
       f('region', 'Región sede', 'corto', { sec: 'Postulación' }), f('revisora', 'Revisora DGI', 'corto', { sec: 'Postulación' }),
+      f('gestora', 'Gestora DITT responsable', 'corto', { sec: 'Postulación' }),
       f('envio', 'Fecha de envío a la agencia', 'fecha', { sec: 'Postulación' }), f('antecedente', 'Postulación anterior (repostulación de)', 'ref', { ref: 'proyectos', sec: 'Postulación' }),
       f('estado', 'Resultado', 'enum', { opts: ESTADOS, req: true, sec: 'Resultado' }), f('nota', 'Nota final', 'num', { sec: 'Resultado' }),
       f('ranking', 'Ranking', 'corto', { sec: 'Resultado' }), f('posLE', 'Posición en lista de espera (original)', 'entero', { sec: 'Resultado' }),
@@ -156,6 +157,112 @@
     return '"' + s.replace(/"/g, '""') + '"';
   }
   const normTitulo = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+
+  /* ---------- Carga masiva desde una planilla (CSV) ----------
+     Actualiza o agrega postulaciones. Cada fila se identifica por la columna ID o, si no la trae, por el código
+     de la agencia; sin coincidencia se crea una postulación nueva (requiere título, convocatoria, rol y resultado).
+     Una celda vacía no cambia nada; «(borrar)» vacía el campo. Las columnas que no corresponden a un campo se ignoran. */
+  const nh = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+  function parseCSV(texto) {
+    const t = String(texto || '').replace(/^\uFEFF/, '');
+    const l1 = t.split(/\r?\n/, 1)[0];
+    const sep = [';', '\t', ','].map(s => [s, l1.split(s).length]).sort((a, b) => b[1] - a[1])[0][0];
+    const filas = []; let fila = [], celda = '', q = false;
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (q) { if (ch === '"') { if (t[i + 1] === '"') { celda += '"'; i++; } else q = false; } else celda += ch; continue; }
+      if (ch === '"' && celda === '') q = true;
+      else if (ch === sep) { fila.push(celda); celda = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && t[i + 1] === '\n') i++; fila.push(celda); filas.push(fila); fila = []; celda = ''; }
+      else celda += ch;
+    }
+    if (celda !== '' || fila.length) { fila.push(celda); filas.push(fila); }
+    return filas.filter(f => f.some(c => c.trim() !== ''));
+  }
+  const ALIAS_CSV = { id: 'id', codigo: 'codigo', folio: 'codigo', resultado: 'estado', estado: 'estado', posicionle: 'posLE', nota: 'nota',
+    monto: 'monto', envio: 'envio', repostulacion: 'repostulacion', responsable: 'responsable', directora: 'responsable', director: 'responsable',
+    convocatoria: 'conv', titulo: 'titulo', revdgi: 'revisora', revisora: 'revisora', revisoradgi: 'revisora', gestoraditt: 'gestora', gestora: 'gestora',
+    duracion: 'dur', terminooficial: 'termino', nuevafechadetermino: 'nuevaTermino', informefinal: 'informeFinal', situacionsc: 'sc',
+    observaciones: 'obs', resolucion: 'rexAdj', ranking: 'ranking', rol: 'rol', rolunab: 'rol', region: 'region', entidades: 'entidades' };
+  function columnaCSV(h) {
+    const k = nh(h); if (!k) return null;
+    if (ALIAS_CSV[k]) return ALIAS_CSV[k];
+    const c = SCHEMA.proyectos.campos.find(c => nh(c.k) === k || nh(c.l) === k);
+    return c ? c.k : null;
+  }
+  const BORRAR = '(borrar)';
+  function valorCSV(c, s, D) {
+    const t = s.trim();
+    switch (c.t) {
+      case 'num': case 'entero': {
+        let x = t.replace(/[$\s]/g, '');
+        x = /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(x) ? x.replace(/\./g, '').replace(',', '.') : x.replace(',', '.');
+        const n = Number(x);
+        if (x === '' || !Number.isFinite(n) || (c.t === 'entero' && !Number.isInteger(n))) return { e: `«${t}» no es ${c.t === 'entero' ? 'un entero' : 'un número'}` };
+        return { v: n };
+      }
+      case 'fecha': {
+        if (RE_FECHA.test(t)) return { v: t };
+        const m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+        return m ? { v: `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` } : { e: `«${t}» no es una fecha (AAAA-MM-DD o DD-MM-AAAA)` };
+      }
+      case 'mes': return /^\d{4}-\d{2}$/.test(t) ? { v: t } : { e: `«${t}» no es un mes (AAAA-MM)` };
+      case 'enum': { const o = c.opts.find(o => nh(o) === nh(t)); return o ? { v: o } : { e: `«${t}» no es una opción (${c.opts.join(', ')})` }; }
+      case 'bool': return /^(si|s|true|1|x)$/.test(nh(t)) ? { v: true } : /^(no|n|false|0)$/.test(nh(t)) ? { v: false } : { e: `«${t}» no es Sí o No` };
+      case 'ref': {
+        const L = D[c.ref] || [];
+        let r = L.find(x => x.id === t);
+        if (!r && c.ref === 'convocatorias') { const m = L.filter(x => nh(x.nombre) === nh(t)); if (m.length === 1) r = m[0]; }
+        if (!r && c.ref === 'proyectos') { const m = L.filter(x => x.codigo && nh(x.codigo) === nh(t)); if (m.length === 1) r = m[0]; }
+        return r ? { v: r.id } : { e: `«${t}» no corresponde a ${c.ref === 'convocatorias' ? 'una convocatoria' : 'una postulación'} existente` };
+      }
+      default: return { v: t };
+    }
+  }
+  /* D: datos actuales {convocatorias, proyectos}. nuevoId(codigo, usados): identificador para una postulación nueva. */
+  function cargaCSV(texto, D, nuevoId) {
+    const filas = parseCSV(texto), errores = [], cambios = [];
+    if (filas.length < 2) return { errores: ['La planilla no tiene filas de datos'], cambios, ignoradas: [], sinCambio: 0 };
+    const cab = filas[0].map(columnaCSV), ignoradas = filas[0].filter((h, i) => h.trim() && !cab[i]);
+    if (!cab.includes('id') && !cab.includes('codigo')) return { errores: ['Falta la columna ID o Código'], cambios, ignoradas, sinCambio: 0 };
+    const campos = Object.fromEntries(SCHEMA.proyectos.campos.map(c => [c.k, c]));
+    const P = D.proyectos || [], porId = new Map(P.map(p => [p.id, p])), usados = new Set(P.map(p => p.id)), vistos = new Set();
+    let sinCambio = 0;
+    filas.slice(1).forEach((f, i) => {
+      const n = i + 2, val = k => { const j = cab.indexOf(k); return j < 0 ? '' : String(f[j] ?? '').trim(); };
+      let base = null;
+      if (val('id')) { base = porId.get(val('id')); if (!base) { errores.push(`Fila ${n}: no existe una postulación con ID «${val('id')}»`); return; } }
+      else if (val('codigo')) {
+        const m = P.filter(p => p.codigo && nh(p.codigo) === nh(val('codigo')));
+        if (m.length > 1) { errores.push(`Fila ${n}: el código «${val('codigo')}» está en ${m.length} postulaciones; use la columna ID`); return; }
+        base = m[0] || null;
+      } else { errores.push(`Fila ${n}: sin ID ni código`); return; }
+      const rec = base ? { ...base } : {}, dif = [], errFila = [];
+      cab.forEach((k, j) => {
+        if (!k || k === 'id') return;
+        const s = String(f[j] ?? '').trim(); if (!s) return;
+        const c = campos[k]; if (!c) return;
+        if (s.toLowerCase() === BORRAR) { if (c.req) errFila.push(`${c.l}: es obligatorio`); else if (!vacio(rec[k])) { dif.push({ k, l: c.l, antes: rec[k], despues: '' }); delete rec[k]; } return; }
+        const r = valorCSV(c, s, D);
+        if (r.e) { errFila.push(`${c.l}: ${r.e}`); return; }
+        if (rec[k] !== r.v) { dif.push({ k, l: c.l, antes: rec[k] ?? '', despues: r.v }); rec[k] = r.v; }
+      });
+      if (!base) {
+        const falta = ['titulo', 'conv', 'rol', 'estado'].filter(k => vacio(rec[k])).map(k => campos[k].l);
+        if (falta.length) errFila.push(`postulación nueva sin ${falta.join(', ')}`);
+        if (!errFila.length) { rec.id = nuevoId(rec.codigo, usados); usados.add(rec.id); }
+      }
+      if (!errFila.length && rec.id) {
+        if (vistos.has(rec.id)) errFila.push('la postulación ya viene en otra fila');
+        else errFila.push(...erroresRegistro('proyectos', rec, (col, id) => (D[col] || []).some(x => x.id === id)));
+      }
+      if (errFila.length) { errores.push(...errFila.map(e => `Fila ${n}: ${e}`)); return; }
+      vistos.add(rec.id);
+      if (base && !dif.length) { sinCambio++; return; }
+      cambios.push({ fila: n, id: rec.id, nuevo: !base, rec, dif });
+    });
+    return { errores, cambios, ignoradas, sinCambio };
+  }
 
   /* ---------- Validación ---------- */
   const vacio = v => v === '' || v == null;
@@ -263,5 +370,5 @@
   g.Reglas = Object.freeze({ INSTRUMENTOS, ESTADOS, ROLES, FASES, SC, REPOST, TAREA_TIPOS, TAREA_EST, UNIDADES, OBL_EST, BIT_TIPOS,
     BIT_EST, NIVEL, IMPACTO, SUGERIDAS, LIM, CARTERA, SCHEMA, COLS, META, RE_ID, parseD, diasEntre, sumarMeses, terminoEfectivo,
     inicioEstimado, enCartera, enviadas, conResultado, tasaAdjudicacion, repostulacion, posVigente, mejorPosicionLE, situacion, tareasSugeridas, obligacionVencida,
-    celdaCSV, normTitulo, erroresRegistro, validarConjunto, conjuntoVacio, bloqueoEliminacion, resumenCambio });
+    celdaCSV, normTitulo, parseCSV, cargaCSV, erroresRegistro, validarConjunto, conjuntoVacio, bloqueoEliminacion, resumenCambio });
 })(globalThis);
