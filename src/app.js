@@ -451,6 +451,7 @@ async function importar(file) {
 }
 
 /* ---------- Carga masiva ---------- */
+const URL_CONVERSOR = 'https://github.com/cacorojasgon/repositorio_proyectos_VRID#carga-masiva-desde-la-planilla-de-proyectos';
 function cargaMasiva() {
   const dlg = $('#dlg'); dlg._volver = document.activeElement;
   const n = filtrarPostulaciones().length;
@@ -467,7 +468,8 @@ function cargaMasiva() {
   <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn" data-action="csv" data-que="postulaciones">Descargar plantilla</button><button type="button" class="btn primary" data-action="elegir-csv">Cargar planilla CSV</button></div>
   <h4 style="margin-top:18px">Archivo JSON</h4>
   <p class="small" style="margin-top:0">Respaldo o carga desde la planilla de proyectos. Agrega o reemplaza registros completos por su identificador; no borra los demás. Es el archivo que genera el conversor de la planilla de proyectos (ver README).</p>
-  <button type="button" class="btn" data-action="importar">Importar JSON</button>
+  <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn" data-action="importar">Importar JSON</button><a class="btn" href="${URL_CONVERSOR}" target="_blank" rel="noopener noreferrer">Instrucciones del conversor</a></div>
+  <p class="note">El conversor se ejecuta en un computador con Python; las instrucciones se abren en una pestaña nueva.</p>
   </div>`;
   dlg.showModal();
 }

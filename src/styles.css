@@ -94,6 +94,7 @@ td.nowrap{white-space:nowrap}
 input[type=text],input[type=search],input[type=date],input[type=month],input[type=number],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:0;min-height:38px;padding:7px 10px;font-size:14px;min-width:0;text-transform:none;letter-spacing:normal;font-weight:400;color:var(--ink)}
 textarea{width:100%;min-height:84px;resize:vertical}
 .btn{min-height:38px;padding:8px 16px;border:2px solid var(--div);background:var(--surface);cursor:pointer;font-weight:600;font-size:13px;border-radius:0}
+a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:none}
 .btn:hover{background:var(--neutral-soft)}
 .btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}
 .btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}

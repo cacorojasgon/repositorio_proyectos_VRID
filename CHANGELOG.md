@@ -3,7 +3,7 @@
 ## 0.7.0 · 17-12-2026
 
 ### Agregado
-- Botón «Carga masiva» en Postulaciones: actualiza o agrega postulaciones con una planilla CSV (correcciones, resoluciones de adjudicación o postulaciones nuevas), muestra cada cambio antes de guardar y rechaza la planilla completa si tiene errores. Desde el mismo botón se importa el archivo JSON.
+- Botón «Carga masiva» en Postulaciones: actualiza o agrega postulaciones con una planilla CSV (correcciones, resoluciones de adjudicación o postulaciones nuevas), muestra cada cambio antes de guardar y rechaza la planilla completa si tiene errores. Desde el mismo botón se importa el archivo JSON y se abren las instrucciones del conversor de la planilla de proyectos.
 - Campo «Gestora DITT responsable» en las postulaciones, visible en el listado, la ficha y el CSV. La carga masiva desde la planilla lo completa con un listado de siglas (`--gestoras`).
 - Ajustes explícitos en la carga masiva (`--ajustes`): excluir o incluir filas, fijar el estado que resulta de la planilla y la fecha de cierre de la convocatoria, con su motivo en el libro de revisión. Las filas excluidas que ya están en la base se informan para eliminarlas a mano.
 
