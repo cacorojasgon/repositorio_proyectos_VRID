@@ -76,6 +76,29 @@ El resultado queda en `data/privado/consolidado.json`, una carpeta excluida del 
 node scripts/validate.mjs data/privado/consolidado.json
 ```
 
+### Carga masiva desde la planilla de proyectos
+
+La planilla de proyectos (hojas Postulados y Adjudicados) se convierte en un archivo para «Importar JSON» con:
+
+```bash
+python3 scripts/planilla/convertir.py --planilla data/privado/planilla.xlsx --validado data/privado/consolidado.json --salida data/privado/carga
+```
+
+Requiere Python 3 con las dependencias de `scripts/planilla/requirements.txt`. Con `--codigos data/privado/codigos.csv` (columnas `codigo,responsable` y, opcionales, `responsable_unab` y `titulo`; por ejemplo, el listado de carpetas de postulación de la agencia) asigna el código a las filas que no lo tienen cuando hay una sola candidata del mismo concurso, año y apellido. Cuando el proyecto lo dirige otra institución, la carpeta lleva el nombre de su director: `responsable_unab` o `titulo` indican la equivalencia y permiten unir filas del mismo proyecto registradas con otro título. Si quien figura en el listado no coincide con el responsable UNAB, solo se informa. Entregue el mismo listado en cada carga, porque guarda esas equivalencias. Para no perder ediciones hechas en la herramienta, use como `--validado` una exportación JSON reciente en lugar del consolidado original.
+
+- Incluye las filas SPR y las PDC (SINE/SPR = «No aplica»); deja fuera las SINE.
+- Prioridad: el conjunto validado prevalece; luego, la hoja Adjudicados; por último, Postulados. Un proyecto que figura en Adjudicados queda adjudicado.
+- Cruza por código, título y responsable; fusiona filas duplicadas, separa códigos repetidos en proyectos distintos y enlaza las repostulaciones.
+- No copia RUT, dígito verificador ni género.
+
+En la carpeta de salida quedan:
+
+- `carga-masiva-importar.json`: lo que se importa. Contiene solo los registros nuevos o con cambios, más las convocatorias y postulaciones anteriores que estos referencian; el resto de la base no se toca.
+- `conjunto-completo.json` y `validacion.txt`: el conjunto resultante y sus avisos de calidad.
+- `carga-masiva-conciliacion.xlsx`: reglas aplicadas, cada decisión y los casos por verificar antes de importar.
+
+Proyectos que ya están en la base: el conversor los reconoce por identificador, código, título o responsable y no los duplica. Sus valores no se sobrescriben: la planilla solo completa campos vacíos, y cualquier diferencia (por ejemplo, un estado distinto) queda en la hoja Decisiones para corregirla en la herramienta. Los proyectos nuevos reciben un identificador estable (el código de la agencia o un resumen de sus datos), de modo que una nueva corrida con una exportación reciente produce un archivo vacío si nada cambió.
+
 ### Otras formas de uso
 
 El mismo código también puede funcionar sin servidor:
@@ -101,6 +124,12 @@ npm run check
 
 `npm run check` valida los datos de ejemplo y ejecuta las pruebas de reglas, migración y servidor. También compila las versiones de la página y prueba la interacción en Chromium.
 
+Las pruebas del conversor de la planilla usan Python y se ejecutan aparte:
+
+```bash
+npm run test:planilla
+```
+
 Para trabajar con el servidor completo sin servicios externos:
 
 ```bash
@@ -115,7 +144,7 @@ Estructura del código:
 src/          página: plantilla, estilos, reglas de negocio, almacenamiento e interfaz
 api/          función de Vercel que atiende todas las rutas /api/*
 servidor/     API: rutas, permisos, validación, concurrencia y adaptadores de Neon y Clerk
-scripts/      compilación, validación y migración de datos
+scripts/      compilación, validación, migración y carga masiva desde la planilla
 data/         datos de ejemplo ficticios (los reales van en data/privado/, excluido)
 tests/        pruebas de reglas, migración, servidor e interacción
 docs/         guía de despliegue, modelo de datos, fichas de indicadores y decisiones de arquitectura
