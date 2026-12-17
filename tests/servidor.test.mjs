@@ -84,6 +84,8 @@ test('crear valida con las reglas comunes y no pisa un registro existente', asyn
   const ok = await llamar('PUT', '/registros/tareas/tx', { cuerpo: { data: { proyecto: 'CARTERA', tipo: 'Otra', desc: 'x', estado: 'Pendiente' } } });
   assert.equal(ok.estado, 200); assert.equal(ok.cuerpo.registro.autorId, 'u1');
   assert.equal((await llamar('PUT', '/registros/tareas/tx', { cuerpo: { data: { proyecto: 'CARTERA', tipo: 'Otra', desc: 'y', estado: 'Pendiente' } } })).estado, 409);
+  const cumplida = await llamar('PUT', '/registros/tareas/ty', { cuerpo: { data: { proyecto: 'CARTERA', tipo: 'Otra', desc: 'x', estado: 'Pendiente', ingreso: '2026-12-01', cumplida: '2026-12-05' } } });
+  assert.equal(cumplida.estado, 400); assert.match(cumplida.cuerpo.motivo, /solo corresponde a tareas completadas/);
   assert.equal((await llamar('PUT', '/registros/otra/tx', { cuerpo: { data: {} } })).estado, 400);
   assert.equal((await llamar('PUT', '/registros/tareas/con%20espacio', { cuerpo: { data: {} } })).estado, 400);
 });

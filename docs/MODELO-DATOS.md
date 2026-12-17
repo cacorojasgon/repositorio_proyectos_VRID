@@ -115,9 +115,14 @@ Importar agrega o reemplaza por `id` y no borra lo que no viene en el archivo. U
 | desc | Descripción | texto largo (hasta 4000) | Sí |
 | unidad | Unidad | DGI · DITT · DGI y DITT · Director/a de proyecto · Otra |  |
 | resp | Responsable | texto (hasta 300) |  |
-| fecha | Fecha compromiso | fecha AAAA-MM-DD |  |
+| ingreso | Fecha de ingreso (al crear se propone hoy o la fecha de la sesión) | fecha AAAA-MM-DD |  |
+| fecha | Vencimiento del compromiso | fecha AAAA-MM-DD |  |
 | estado | Estado | Pendiente · En curso · Completada | Sí |
+| cumplida | Fecha de cumplimiento (se registra al pasar a «Completada» y se borra al reabrir; solo en completadas y no anterior al ingreso) | fecha AAAA-MM-DD |  |
+| plazoOriginal | Vencimiento original: primer vencimiento registrado (automático, no se edita en el formulario) | fecha AAAA-MM-DD |  |
 | sesion | Sesión de origen (no se edita en el formulario) | id de sesiones |  |
+
+Plazo y atraso: una tarea abierta está atrasada si su vencimiento es anterior a hoy; el atraso son los días corridos desde el vencimiento vigente hasta hoy o hasta la fecha de cumplimiento. El tiempo de cumplimiento va de la fecha de ingreso a la de cumplimiento. Los compromisos sin fecha de ingreso toman la fecha de su sesión. Cálculos en `R.plazoTarea` e `R.indicadoresTareas`; campos automáticos en `R.sellarTarea`, que aplica `Store.save`.
 
 ## obligaciones · obligación
 
@@ -183,7 +188,7 @@ Identificador inválido o repetido; campo obligatorio vacío; tipo incorrecto; t
 
 - Postulación: lista de espera sin posición; posición incompatible con el resultado; resultado sin fecha de envío o sin código de la agencia (beneficiaria principal); observación que sugiere no envío; posición mayor que el total de la lista; código repetido; monto sin adjudicación.
 - Ejecución: adjudicado sin monto (principal) o sin fase; en ejecución sin fecha oficial de término; plazo terminado con fase «Vigente»; nueva fecha de término sin acto que la apruebe; en ejecución sin obligaciones registradas.
-- Seguimiento: tareas abiertas sin responsable o sin fecha; obligaciones pendientes sin responsable.
+- Seguimiento: tareas abiertas sin responsable o sin fecha de vencimiento; tareas con vencimiento anterior a su ingreso; obligaciones pendientes sin responsable.
 
 ## Cálculos
 

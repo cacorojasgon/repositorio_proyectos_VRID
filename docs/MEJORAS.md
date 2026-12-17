@@ -125,3 +125,16 @@ Se usa como banda (a menos de 0,10 del corte; entre 0,10 y 0,50; más de 0,50), 
 | Vías de evasión y control | 1) Mantener proyectos cerrados como «Vigente» para inflar la cartera → aviso «plazo terminado con fase Vigente». 2) Montos sin registrar → aviso «adjudicado sin monto»; el total se lee junto al número de proyectos sin monto. |
 | Decisión asociada | Crecimiento de la cartera sin crecimiento del equipo y con M5 en alza: revisar dotación o priorizar acompañamiento. |
 | Revisión | Anual. |
+
+### M8 · Cumplimiento de plazos de tareas y compromisos
+
+| Campo | Contenido |
+|---|---|
+| Objetivo que sirve | Que los compromisos acordados con los equipos de proyecto y en las sesiones DGI–DITT se cumplan cuando todavía sirven. |
+| Mecanismo supuesto | Ver el atraso y el tiempo de cumplimiento permite redistribuir carga o renegociar plazos antes de que el compromiso pierda sentido. |
+| Definición | Sobre las tareas del filtro de «Tareas y compromisos»: abiertas con vencimiento anterior a hoy y su atraso mediano; tiempo mediano de ingreso a cumplimiento; completadas dentro del plazo vigente y del plazo original; tareas reprogramadas. Atraso en días corridos. Fuente: colección `tareas` (`ingreso`, `fecha`, `cumplida`, `plazoOriginal`). Frecuencia: sesión mensual. |
+| Nivel y uso | Proceso; diagnóstico del equipo, no meta individual ni ranking de personas. |
+| Contrapeso | Resultado del compromiso: la descripción indica qué se logró, y M3 (acciones sin responsable) más M6 (repostulación) muestran si la gestión produce efecto. |
+| Vías de evasión y control | 1) Postergar el vencimiento para no figurar atrasado → `plazoOriginal` se fija al primer registro y no se edita en el formulario; se informan las completadas dentro del plazo original y el número de reprogramaciones. 2) Fijar plazos holgados → el tiempo mediano de cumplimiento se lee junto al cumplimiento en plazo. 3) Marcar «Completada» sin gestión → revisión por muestreo en la sesión mensual de la descripción del resultado. 4) No registrar compromisos difíciles → los compromisos de sesión se registran en la propia sesión. 5) Retrasar la fecha de ingreso → el historial registra quién y cuándo cambió el registro. |
+| Decisión asociada | Atrasos concentrados en un tipo de tarea o unidad: revisar carga y responsables en la sesión mensual. Reprogramaciones frecuentes: revisar cómo se fijan los plazos. |
+| Revisión | Semestral. Señal de divergencia: sube el cumplimiento en plazo vigente y baja el cumplimiento en plazo original. |

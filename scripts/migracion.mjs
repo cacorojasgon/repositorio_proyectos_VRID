@@ -118,7 +118,7 @@ export function convertirCartera(C, db) {
     for (const s of db.seguimiento || []) {
       out.sesiones.push(limpiar({ id: 's-' + s.id, mes: s.mes, fecha: s.fecha, participantes: s.participantes, temas: s.temas, comentarios: s.comentarios }));
       (s.compromisos || []).forEach((c, i) => out.tareas.push(limpiar({ id: `c-${s.id}-${i}`, proyecto: ref(c.proyecto) || 'CARTERA', tipo: 'Compromiso de sesión', desc: c.descripcion,
-        unidad: R.UNIDADES.includes(c.unidad) ? c.unidad : 'Otra', resp: c.responsable, fecha: c.fecha, estado: c.estado === 'Cumplido' ? 'Completada' : R.TAREA_EST.includes(c.estado) ? c.estado : 'Pendiente', sesion: 's-' + s.id })));
+        unidad: R.UNIDADES.includes(c.unidad) ? c.unidad : 'Otra', resp: c.responsable, ingreso: s.fecha, fecha: c.fecha, estado: c.estado === 'Cumplido' ? 'Completada' : R.TAREA_EST.includes(c.estado) ? c.estado : 'Pendiente', sesion: 's-' + s.id })));
     }
   }
   return out;

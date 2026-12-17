@@ -15,7 +15,7 @@ Cada persona ingresa con su cuenta institucional. Todas trabajan sobre los mismo
 | Listas de espera | Posición vigente de cada proyecto y distancia a la nota de corte |
 | Cartera en ejecución | Proyectos adjudicados por instrumento y concurso, con su fase, plazos y situación |
 | Obligaciones, alertas y riesgos | Informes, rendiciones y otros compromisos con el financiador, y señales de atención |
-| Tareas y compromisos | Acciones de seguimiento con responsable y fecha, incluidas las acordadas en sesiones |
+| Tareas y compromisos | Acciones de seguimiento con responsable, fecha de ingreso y vencimiento, incluidas las acordadas en sesiones. Registra la fecha de cumplimiento al completarlas y muestra el atraso, el tiempo de cumplimiento y las reprogramaciones |
 | Bitácora | Registro de gestiones y comunicaciones por proyecto |
 | Sesiones DGI–DITT | Sesiones mensuales de coordinación y sus compromisos |
 | Convocatorias y requisitos | Instrumentos, fechas de cierre y requisitos de cada concurso |

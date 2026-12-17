@@ -75,8 +75,9 @@
     tareas: { titulo: 'tarea o compromiso', campos: [
       f('proyecto', 'Proyecto', 'ref', { ref: 'proyectos', cartera: true, req: true }), f('tipo', 'Tipo', 'enum', { opts: TAREA_TIPOS, req: true }),
       f('desc', 'Descripción', 'largo', { req: true }), f('unidad', 'Unidad', 'enum', { opts: UNIDADES }),
-      f('resp', 'Responsable', 'corto'), f('fecha', 'Fecha compromiso', 'fecha'), f('estado', 'Estado', 'enum', { opts: TAREA_EST, req: true }),
-      f('sesion', 'Sesión de origen', 'ref', { ref: 'sesiones', oculto: true })] },
+      f('resp', 'Responsable', 'corto'), f('ingreso', 'Fecha de ingreso', 'fecha'), f('fecha', 'Vencimiento del compromiso', 'fecha'),
+      f('estado', 'Estado', 'enum', { opts: TAREA_EST, req: true }), f('cumplida', 'Fecha de cumplimiento (se registra al completar)', 'fecha'),
+      f('plazoOriginal', 'Vencimiento original', 'fecha', { oculto: true }), f('sesion', 'Sesión de origen', 'ref', { ref: 'sesiones', oculto: true })] },
     obligaciones: { titulo: 'obligación', campos: [
       f('proyecto', 'Proyecto', 'ref', { ref: 'proyectos', cartera: true, req: true }), f('obligacion', 'Obligación', 'largo', { req: true }),
       f('fecha', 'Fecha límite', 'fecha', { req: true }), f('responsable', 'Responsable', 'corto'),
@@ -148,6 +149,44 @@
   function tareasSugeridas(p) {
     if (enCartera(p) && p.fase && p.fase !== 'Por iniciar') return p.fase === 'Cerrado' ? ['Otra'] : ['Acompañamiento'];
     return SUGERIDAS[p.estado] || ['Otra'];
+  }
+  /* ---------- Plazos de tareas ----------
+     ingreso: cuándo se registró el compromiso; fecha: vencimiento vigente; plazoOriginal: primer vencimiento
+     registrado (no se edita en el formulario); cumplida: cuándo se completó. */
+  // Campos automáticos al guardar una tarea. antes: registro vigente o null.
+  function sellarTarea(antes, t, hoy) {
+    const r = { ...t };
+    if (!antes && !r.ingreso) r.ingreso = hoy;
+    if (r.fecha && !r.plazoOriginal) r.plazoOriginal = (antes && antes.fecha) || r.fecha;
+    const eraCompletada = !!antes && antes.estado === 'Completada';
+    if (r.estado === 'Completada' && !eraCompletada && !r.cumplida) r.cumplida = hoy;
+    if (r.estado !== 'Completada' && eraCompletada) delete r.cumplida;
+    return r;
+  }
+  /* Situación de plazo de una tarea. Abierta: el atraso corre hasta hoy. Completada: hasta la fecha de cumplimiento
+     (sin ella, no se calcula). dias: de ingreso a cumplimiento, o a hoy si sigue abierta. */
+  function plazoTarea(t, hoy) {
+    const hecha = t.estado === 'Completada', fin = hecha ? t.cumplida : hoy;
+    const atr = v => (v && fin ? Math.max(0, diasEntre(v, fin)) : null);
+    const atraso = atr(t.fecha), original = t.plazoOriginal || t.fecha || null;
+    return { hecha, dias: t.ingreso && fin ? diasEntre(t.ingreso, fin) : null, atraso, atrasoOriginal: atr(original),
+      atrasada: !hecha && atraso > 0, reprogramada: !!(original && t.fecha && original !== t.fecha), original };
+  }
+  const mediana = v => { if (!v.length) return null; const a = v.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+  // M8: cumplimiento de tareas. Solo cuentan las completadas con fecha de cumplimiento y vencimiento.
+  function indicadoresTareas(T, hoy) {
+    const X = T.map(t => ({ t, p: plazoTarea(t, hoy) }));
+    const abiertas = X.filter(x => !x.p.hecha), atrasadas = abiertas.filter(x => x.p.atrasada);
+    const medibles = X.filter(x => x.p.hecha && x.p.atraso !== null);
+    const conDias = X.filter(x => x.p.hecha && x.p.dias !== null);
+    return {
+      abiertas: abiertas.length, atrasadas: atrasadas.length, atrasoAbiertas: mediana(atrasadas.map(x => x.p.atraso)),
+      completadas: X.length - abiertas.length, medibles: medibles.length,
+      aTiempo: medibles.filter(x => x.p.atraso === 0).length, aTiempoOriginal: medibles.filter(x => x.p.atrasoOriginal === 0).length,
+      atrasoCompletadas: mediana(medibles.filter(x => x.p.atraso > 0).map(x => x.p.atraso)),
+      diasCumplimiento: mediana(conDias.map(x => x.p.dias)), conDias: conDias.length,
+      reprogramadas: X.filter(x => x.p.reprogramada).length
+    };
   }
   function obligacionVencida(o, hoy) { if (o.estado === 'Realizado') return false; if (o.estado === 'Vencido') return true; const d = diasEntre(hoy, o.fecha); return d !== null && d < 0; }
 
@@ -337,6 +376,8 @@
     for (const c of s.campos) { const e = validarCampo(c, r[c.k], existe); if (e) E.push(`${c.l}: ${e}`); }
     if (col === 'proyectos' && r.antecedente && r.antecedente === r.id) E.push('Postulación anterior: no puede apuntar a sí misma');
     if (col === 'proyectos' && r.nuevaTermino && r.termino && r.nuevaTermino < r.termino) E.push('Nueva fecha de término: es anterior a la fecha oficial');
+    if (col === 'tareas' && r.cumplida && r.estado !== 'Completada') E.push('Fecha de cumplimiento: solo corresponde a tareas completadas');
+    if (col === 'tareas' && r.cumplida && r.ingreso && r.cumplida < r.ingreso) E.push('Fecha de cumplimiento: es anterior a la fecha de ingreso');
     return E;
   }
 
@@ -389,7 +430,9 @@
     const abiertas = D.tareas.filter(t => t.estado !== 'Completada');
     const sinResp = abiertas.filter(t => !t.resp).length, sinFecha = abiertas.filter(t => !t.fecha).length;
     if (sinResp) avisos.push({ proy: null, msg: `${sinResp} tareas abiertas sin responsable` });
-    if (sinFecha) avisos.push({ proy: null, msg: `${sinFecha} tareas abiertas sin fecha de compromiso` });
+    if (sinFecha) avisos.push({ proy: null, msg: `${sinFecha} tareas abiertas sin fecha de vencimiento` });
+    const venceAntes = D.tareas.filter(t => t.fecha && t.ingreso && t.fecha < t.ingreso).length;
+    if (venceAntes) avisos.push({ proy: null, msg: `${venceAntes} tareas con vencimiento anterior a su fecha de ingreso` });
     const oblSin = D.obligaciones.filter(o => o.estado !== 'Realizado' && !o.responsable).length;
     if (oblSin) avisos.push({ proy: null, msg: `${oblSin} obligaciones pendientes sin responsable` });
     return { errores, avisos };
@@ -416,5 +459,6 @@
   g.Reglas = Object.freeze({ INSTRUMENTOS, ESTADOS, ROLES, FASES, SC, REPOST, TAREA_TIPOS, TAREA_EST, UNIDADES, OBL_EST, BIT_TIPOS,
     BIT_EST, NIVEL, IMPACTO, SUGERIDAS, LIM, CARTERA, SCHEMA, COLS, META, RE_ID, parseD, diasEntre, sumarMeses, terminoEfectivo,
     inicioEstimado, enCartera, enviadas, conResultado, tasaAdjudicacion, repostulacion, posVigente, mejorPosicionLE, situacion, tareasSugeridas, obligacionVencida,
+    sellarTarea, plazoTarea, indicadoresTareas,
     celdaCSV, normTitulo, parseCSV, cargaCSV, erroresRegistro, validarConjunto, conjuntoVacio, bloqueoEliminacion, resumenCambio });
 })(globalThis);

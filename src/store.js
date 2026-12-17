@@ -123,7 +123,8 @@
       const cur = this.get(col, id);
       const CONFLICTO = 'Otra persona modificó este registro mientras lo editabas. Cierra el formulario y vuelve a abrirlo para ver la versión actual.';
       if (base !== undefined && cur && (cur.actualizado || '') !== (base || '')) return { ok: false, motivo: CONFLICTO, conflicto: true };
-      const rec = sinMeta(obj);
+      let rec = sinMeta(obj);
+      if (col === 'tareas') { const d = new Date(); rec = R.sellarTarea(cur || null, rec, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); }
       const E = R.erroresRegistro(col, { ...rec, id }, (c, x) => this.existe(c, x));
       if (E.length) return { ok: false, motivo: E[0] };
       if (this.mode === 'servidor') {

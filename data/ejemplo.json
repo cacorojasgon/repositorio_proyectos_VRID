@@ -251,7 +251,8 @@
    "unidad": "DGI",
    "resp": "Coordinación DGI",
    "fecha": "2027-01-15",
-   "estado": "En curso"
+   "estado": "En curso",
+   "ingreso": "2026-11-20"
   },
   {
    "id": "t2",
@@ -261,7 +262,8 @@
    "unidad": "DGI y DITT",
    "resp": "Coordinación DGI",
    "fecha": "2026-12-20",
-   "estado": "Pendiente"
+   "estado": "Pendiente",
+   "ingreso": "2026-12-01"
   },
   {
    "id": "t3",
@@ -279,7 +281,10 @@
    "unidad": "DGI",
    "resp": "Coordinación DGI",
    "fecha": "2026-06-30",
-   "estado": "Completada"
+   "estado": "Completada",
+   "ingreso": "2026-06-01",
+   "plazoOriginal": "2026-06-20",
+   "cumplida": "2026-07-05"
   },
   {
    "id": "t5",
