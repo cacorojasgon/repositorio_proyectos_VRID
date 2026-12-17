@@ -118,6 +118,13 @@
   const enviadas = L => L.filter(p => !['No enviada', 'En preparación'].includes(p.estado));
   const conResultado = L => L.filter(p => ['No adjudicado', 'Lista de espera', 'Adjudicado'].includes(p.estado));
   function tasaAdjudicacion(L) { const E = conResultado(L); return E.length ? E.filter(p => p.estado === 'Adjudicado').length / E.length : null; }
+  // Repostulación (M6): no adjudicadas o en lista de espera que se repostularon, sobre todas ellas. Cuenta la
+  // confirmación en la ficha («Sí postuló») o el vínculo «Postulación anterior» de una postulación posterior.
+  function repostulacion(L) {
+    const ants = new Set(L.map(p => p.antecedente).filter(Boolean));
+    const base = L.filter(p => ['No adjudicado', 'Lista de espera'].includes(p.estado));
+    return { total: base.length, repostularon: base.filter(p => p.repostulacion === 'Sí postuló' || ants.has(p.id)).length };
+  }
   const posVigente = (p, c) => (Number.isInteger(p.posLE) ? Math.max(1, p.posLE - (Number.isInteger(c && c.activadosLE) ? c.activadosLE : 0)) : null);
   function mejorPosicionLE(L, convs) {
     const v = L.filter(p => p.estado === 'Lista de espera').map(p => posVigente(p, (convs || []).find(c => c.id === p.conv))).filter(n => n !== null);
@@ -255,6 +262,6 @@
 
   g.Reglas = Object.freeze({ INSTRUMENTOS, ESTADOS, ROLES, FASES, SC, REPOST, TAREA_TIPOS, TAREA_EST, UNIDADES, OBL_EST, BIT_TIPOS,
     BIT_EST, NIVEL, IMPACTO, SUGERIDAS, LIM, CARTERA, SCHEMA, COLS, META, RE_ID, parseD, diasEntre, sumarMeses, terminoEfectivo,
-    inicioEstimado, enCartera, enviadas, conResultado, tasaAdjudicacion, posVigente, mejorPosicionLE, situacion, tareasSugeridas, obligacionVencida,
+    inicioEstimado, enCartera, enviadas, conResultado, tasaAdjudicacion, repostulacion, posVigente, mejorPosicionLE, situacion, tareasSugeridas, obligacionVencida,
     celdaCSV, normTitulo, erroresRegistro, validarConjunto, conjuntoVacio, bloqueoEliminacion, resumenCambio });
 })(globalThis);

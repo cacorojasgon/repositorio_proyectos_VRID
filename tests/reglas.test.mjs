@@ -74,6 +74,10 @@ test('indicadores de postulación: tasa, posición vigente y repostulación', ()
   assert.equal(R.posVigente({ posLE: 3 }, { activadosLE: 9 }), 1);
   assert.equal(R.mejorPosicionLE(D.proyectos, D.convocatorias), 3);
   assert.equal(R.tasaAdjudicacion([]), null);
+  assert.equal(JSON.stringify(R.repostulacion(D.proyectos)), JSON.stringify({ total: 3, repostularon: 1 }));
+  // Una postulación posterior que la declara como anterior cuenta aunque la ficha no lo confirme.
+  assert.equal(JSON.stringify(R.repostulacion([{ id: 'a', estado: 'No adjudicado' }, { id: 'b', estado: 'Lista de espera' }, { id: 'c', estado: 'En evaluación', antecedente: 'a' }])),
+    JSON.stringify({ total: 2, repostularon: 1 }));
 });
 
 test('fechas: suma de meses con fin de mes e inicio estimado', () => {

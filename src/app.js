@@ -75,7 +75,7 @@ function viewResumen() {
   const P = L('proyectos'), H = hoy();
   if (ST.vacio()) return `<h2>Resumen</h2><div class="panel"><h3>La base está vacía</h3><p>Para comenzar, importa el archivo consolidado que genera la migración (ver README, sección «Migrar las herramientas anteriores») o agrega una convocatoria y sus postulaciones.</p><div style="display:flex;gap:10px;flex-wrap:wrap">${btn('Importar JSON', 'data-action="importar"', 'primary')}${btn('Agregar convocatoria', 'data-action="nuevo" data-col="convocatorias"')}</div>${editable() ? '' : '<p class="note">La edición se habilita cuando la base termina de cargar y tienes permiso de escritura.</p>'}</div>`;
   const cr = R.conResultado(P), tasa = R.tasaAdjudicacion(P), mejor = R.mejorPosicionLE(P, L('convocatorias'));
-  const rep = P.filter(p => ['No adjudicado', 'Lista de espera'].includes(p.estado) && ['Sí postuló', 'No postuló'].includes(p.repostulacion));
+  const rep = R.repostulacion(P);
   const vig = P.filter(p => R.enCartera(p) && p.rol === 'Beneficiaria principal' && ['Vigente', 'Por iniciar', 'En cierre'].includes(p.fase));
   const obl = L('obligaciones');
   const venc = obl.filter(o => R.obligacionVencida(o, H)).sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -88,7 +88,7 @@ function viewResumen() {
   <p class="lede">Estado consolidado al ${fmtD(H)}: del resultado de cada postulación a la ejecución y cierre de los proyectos adjudicados.</p>
   ${ST.demo ? '<div class="banner info">Datos de demostración. No corresponden a personas ni proyectos reales.</div>' : ''}
   <h3>Postulación</h3>
-  ${stripHTML([[cr.length, 'Postulaciones con resultado de concurso'], [tasa === null ? '—' : Math.round(tasa * 100) + '%', 'Adjudicadas sobre postulaciones con resultado'], [P.filter(p => p.estado === 'Lista de espera').length, 'En lista de espera; mejor posición vigente: ' + (mejor ?? '—')], [rep.length ? rep.filter(p => p.repostulacion === 'Sí postuló').length + ' de ' + rep.length : '—', 'No adjudicadas o en espera que repostularon (con dato)']])}
+  ${stripHTML([[cr.length, 'Postulaciones con resultado de concurso'], [tasa === null ? '—' : Math.round(tasa * 100) + '%', 'Adjudicadas sobre postulaciones con resultado'], [P.filter(p => p.estado === 'Lista de espera').length, 'En lista de espera; mejor posición vigente: ' + (mejor ?? '—')], [rep.total ? rep.repostularon + ' de ' + rep.total : '—', 'No adjudicadas o en espera que se repostularon']])}
   <h3>Ejecución</h3>
   ${stripHTML([[vig.length, 'Proyectos en ejecución con UNAB como beneficiaria principal'], [mm(vig.reduce((s, p) => s + (+p.monto || 0), 0)), 'Monto adjudicado de esos proyectos'], [venc.length, 'Obligaciones con plazo superado sin registrar como realizadas'], [prox.length, 'Obligaciones que vencen en los próximos 60 días']])}
   <section class="panel"><h3>Resultado por convocatoria</h3>${barrasConvocatoria(P)}</section>

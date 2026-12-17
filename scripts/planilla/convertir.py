@@ -602,6 +602,7 @@ for tk, L in grupos.items():
     for (y0, p0), (y1, p1) in zip(L, L[1:]):
         if y1 > y0 and not p1.get('antecedente') and p1['id'] != p0['id']:
             p1['antecedente'] = p0['id']; rep += 1
+            if p0['estado'] in ('No adjudicado', 'Lista de espera') and not p0.get('repostulacion'): p0['repostulacion'] = 'Sí postuló'
 
 # Fechas de cierre por ajuste: solo completan una convocatoria sin fecha.
 for g in regs:

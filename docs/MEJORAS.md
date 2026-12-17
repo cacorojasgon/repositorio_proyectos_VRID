@@ -106,10 +106,10 @@ Se usa como banda (a menos de 0,10 del corte; entre 0,10 y 0,50; más de 0,50), 
 |---|---|
 | Objetivo que sirve | Que el trabajo de una postulación no adjudicada no se pierda. |
 | Mecanismo supuesto | El acompañamiento después del fallo (análisis de evaluación, reformulación) aumenta la probabilidad de repostular y de adjudicar. |
-| Definición | Proyectos no adjudicados o en lista de espera con repostulación confirmada («Sí postuló») / los que tienen el dato registrado («Sí postuló» o «No postuló»). Se muestra como «x de y» para no ocultar el denominador. |
+| Definición | Proyectos no adjudicados o en lista de espera que se repostularon («Sí postuló» en la ficha, o una postulación posterior que los registra como «Postulación anterior») / todos los proyectos no adjudicados o en lista de espera. Se muestra como «x de y» para no ocultar el denominador. |
 | Nivel y uso | Outcome intermedio; diagnóstico. |
 | Contrapeso | Tasa de adjudicación de las repostulaciones (M1 aplicado al subconjunto con «Postulación anterior»). |
-| Vías de evasión y control | 1) Registrar solo los casos que repostularon → el denominador «con dato» se compara con el total de no adjudicados y en lista de espera. 2) Empujar repostulaciones sin mejora → contrapeso de adjudicación. 3) Vincular repostulaciones por título parecido sin serlo → la migración las informa para verificar y el vínculo es editable. |
+| Vías de evasión y control | 1) Registrar solo los casos que repostularon → el denominador es el total de no adjudicados y en lista de espera, no solo los que tienen el dato; una repostulación sin registrar baja el indicador en lugar de inflarlo. 2) Empujar repostulaciones sin mejora → contrapeso de adjudicación. 3) Vincular repostulaciones por título parecido sin serlo → la migración las informa para verificar y el vínculo es editable. |
 | Decisión asociada | Repostulación baja con buena nota media: revisar el acompañamiento posterior al fallo. Repostulación alta con baja adjudicación: reforzar la reformulación antes de repostular. |
 | Revisión | Por convocatoria. Señal de divergencia: sube la repostulación y baja la nota media de las repostulaciones. |
 

@@ -6,6 +6,7 @@
 - Ajustes explícitos en la carga masiva (`--ajustes`): excluir o incluir filas, fijar el estado que resulta de la planilla y la fecha de cierre de la convocatoria, con su motivo en el libro de revisión. Las filas excluidas que ya están en la base se informan para eliminarlas a mano.
 
 ### Cambiado
+- El indicador de repostulación del resumen se calcula sobre todas las postulaciones no adjudicadas o en lista de espera, y cuenta también las repostulaciones vinculadas con «Postulación anterior». La carga masiva marca «Sí postuló» en la postulación anterior de cada repostulación que enlaza.
 - La carga masiva completa los títulos provisorios del conjunto validado («Título no informado…», «Sin título…») con el título de la planilla.
 
 ## 0.6.0 · 17-12-2026

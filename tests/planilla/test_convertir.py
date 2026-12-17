@@ -154,6 +154,7 @@ class Conversor(unittest.TestCase):
     def test_repostulacion_enlazada(self):
         L = sorted((q for q in self.D['proyectos'] if q['titulo'].startswith('Intervención ficticia')), key=lambda q: q['conv'])
         self.assertEqual(len(L), 2); self.assertEqual(L[1].get('antecedente'), L[0]['id'])
+        self.assertEqual(L[0].get('repostulacion'), 'Sí postuló')
         self.assertEqual(L[1]['estado'], 'En evaluación')
 
     def test_no_copia_rut_ni_genero(self):
