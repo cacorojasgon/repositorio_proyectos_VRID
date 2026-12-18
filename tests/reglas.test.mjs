@@ -133,6 +133,36 @@ test('carga masiva por planilla CSV: datos de la convocatoria de cada fila', () 
   assert.match(R.cargaCSV('Convocatoria;Título;Nota de corte\nFONIS 2026;X;5\n', D, id).errores[0], /Fila 2: sin ID ni código/);
 });
 
+test('plazos de tareas: campos automáticos, atraso, tiempo de cumplimiento e indicadores', () => {
+  // Al crear: ingreso hoy y plazo original igual al vencimiento.
+  const t = R.sellarTarea(null, { estado: 'Pendiente', fecha: '2026-12-20' }, '2026-12-01');
+  assert.equal(t.ingreso, '2026-12-01'); assert.equal(t.plazoOriginal, '2026-12-20');
+  // Reprogramar no cambia el plazo original; completar registra la fecha de cumplimiento; reabrir la borra.
+  const r = R.sellarTarea(t, { ...t, fecha: '2027-01-04' }, '2026-12-15');
+  assert.equal(r.plazoOriginal, '2026-12-20'); assert.equal(r.ingreso, '2026-12-01');
+  const h = R.sellarTarea(r, { ...r, estado: 'Completada' }, '2027-01-08');
+  assert.equal(h.cumplida, '2027-01-08');
+  assert.equal(R.sellarTarea(h, { ...h, estado: 'En curso' }, '2027-01-09').cumplida, undefined);
+  // Un registro anterior sin plazo original toma el vencimiento que tenía antes del cambio.
+  assert.equal(R.sellarTarea({ estado: 'Pendiente', fecha: '2026-12-11' }, { estado: 'Pendiente', fecha: '2027-01-04' }, '2026-12-17').plazoOriginal, '2026-12-11');
+  // Una tarea ya completada sin fecha de cumplimiento no recibe la de hoy al editarse.
+  assert.equal(R.sellarTarea({ estado: 'Completada' }, { estado: 'Completada', desc: 'x' }, '2026-12-17').cumplida, undefined);
+  const p = R.plazoTarea(h, '2027-02-01');
+  assert.equal(p.dias, 38); assert.equal(p.atraso, 4); assert.equal(p.atrasoOriginal, 19); assert.ok(p.reprogramada); assert.equal(p.atrasada, false);
+  const a = R.plazoTarea({ estado: 'Pendiente', ingreso: '2026-12-01', fecha: '2026-12-11' }, '2026-12-17');
+  assert.ok(a.atrasada); assert.equal(a.atraso, 6); assert.equal(a.dias, 16);
+  assert.equal(R.plazoTarea({ estado: 'Pendiente', fecha: '2026-12-20' }, '2026-12-17').atrasada, false);
+  const I = R.indicadoresTareas([h, { estado: 'Pendiente', ingreso: '2026-12-01', fecha: '2026-12-11' }, { estado: 'Pendiente', fecha: '2027-03-01' },
+    { estado: 'Completada', ingreso: '2026-11-01', fecha: '2026-11-30', cumplida: '2026-11-11' }, { estado: 'Completada' }], '2026-12-17');
+  assert.equal(JSON.stringify([I.abiertas, I.atrasadas, I.atrasoAbiertas, I.completadas, I.medibles, I.aTiempo, I.aTiempoOriginal, I.atrasoCompletadas, I.diasCumplimiento, I.reprogramadas]),
+    JSON.stringify([2, 1, 6, 3, 2, 1, 1, 4, 24, 1]));
+  // Validación: fecha de cumplimiento solo en completadas y no antes del ingreso.
+  const E = c => R.erroresRegistro('tareas', { id: 't', proyecto: 'CARTERA', tipo: 'Otra', desc: 'x', ...c }, () => true);
+  assert.match(E({ estado: 'Pendiente', cumplida: '2026-12-01' })[0], /solo corresponde a tareas completadas/);
+  assert.match(E({ estado: 'Completada', ingreso: '2026-12-05', cumplida: '2026-12-01' })[0], /anterior a la fecha de ingreso/);
+  assert.equal(E({ estado: 'Completada', ingreso: '2026-12-01', cumplida: '2026-12-05' }).length, 0);
+});
+
 test('fechas: suma de meses con fin de mes e inicio estimado', () => {
   assert.equal(R.sumarMeses('2027-03-31', -1), '2027-02-28');
   assert.equal(R.inicioEstimado({ termino: '2027-06-30', dur: 24 }), '2025-06-30');

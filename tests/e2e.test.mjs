@@ -146,6 +146,34 @@ test('carga masiva por planilla CSV: revisa los cambios antes de guardar', async
   await ctx.close();
 });
 
+test('tareas: vencimiento, atraso y fecha de cumplimiento al completar', async () => {
+  const { page, ctx, errores } = await abrir({ seed: EJEMPLO });
+  await ir(page, 'tareas');
+  const main = page.locator('#main');
+  await main.getByText(/Abiertas con plazo vencido/).waitFor();
+  // Compromiso de sesión vencido: atraso en días y fecha de ingreso tomada de la sesión.
+  const t6 = main.locator('tr', { has: page.locator('select[data-id="t6"]') });
+  assert.match(await t6.innerText(), /Vence 28-11-2026 · \d+ días de atraso/);
+  assert.match(await t6.innerText(), /Ingreso \d{2}-\d{2}-\d{4}/);
+  // Completada con reprogramación: plazo original, tiempo de cumplimiento y atraso.
+  await page.locator('#tEst').selectOption('todos');
+  const t4 = await main.locator('tr', { has: page.locator('select[data-id="t4"]') }).innerText();
+  assert.match(t4, /Plazo original 20-06-2026/); assert.match(t4, /Cumplida 05-07-2026 · 34 días · 5 días de atraso/);
+  // Filtro de atrasadas.
+  await page.locator('#tEst').selectOption('atrasadas');
+  await page.waitForFunction(() => !document.querySelector('#main select[data-id="t4"]') && document.querySelector('#main select[data-id="t6"]'));
+  const ids = await main.locator('tbody select[data-action-change="estado-tarea"]').evaluateAll(s => s.map(x => x.dataset.id));
+  assert.ok(ids.includes('t6')); assert.ok(!ids.includes('t4'));
+  // Completar desde el listado registra la fecha de cumplimiento de hoy.
+  await page.locator('select[data-id="t6"]').selectOption('Completada');
+  await page.waitForFunction(() => (window.__base.leer('tareas', 't6') || {}).estado === 'Completada');
+  const t = await page.evaluate(() => window.__base.leer('tareas', 't6'));
+  const hoy = await page.evaluate(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
+  assert.equal(t.cumplida, hoy); assert.equal(t.plazoOriginal, '2026-11-28');
+  assert.deepEqual(errores, []);
+  await ctx.close();
+});
+
 test('ficha del proyecto: ciclo de vida, repostulación vinculada y foco al cerrar', async () => {
   const { page, ctx } = await abrir();
   await ir(page, 'listas-espera');

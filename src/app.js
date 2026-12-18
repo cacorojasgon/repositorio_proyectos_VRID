@@ -215,25 +215,47 @@ function viewObligaciones() {
   </tbody></table></div>`;
 }
 
+// Fecha de ingreso de una tarea: la registrada o, para los compromisos sin ella, la fecha de su sesión.
+const ingresoTarea = t => t.ingreso || (t.sesion && (ST.get('sesiones', t.sesion) || {}).fecha) || '';
+const plazoDe = (t, H) => R.plazoTarea({ ...t, ingreso: ingresoTarea(t) }, H);
+const dias = n => `${n} ${n === 1 ? 'día' : 'días'}`;
+function celdaPlazo(t, H) {
+  const p = plazoDe(t, H), sub = [];
+  sub.push(ingresoTarea(t) ? `Ingreso ${fmtD(ingresoTarea(t))}` : 'Ingreso sin dato');
+  if (p.reprogramada) sub.push(`Plazo original ${fmtD(p.original)}`);
+  if (p.hecha) sub.push(t.cumplida ? `Cumplida ${fmtD(t.cumplida)}${p.dias !== null ? ` · ${dias(p.dias)}` : ''}${p.atraso === null ? '' : p.atraso ? ` · ${dias(p.atraso)} de atraso` : ' · a tiempo'}` : 'Cumplida, sin fecha registrada');
+  else if (p.dias !== null) sub.push(`Abierta hace ${dias(p.dias)}`);
+  return `<td style="min-width:170px"><div class="nowrap" style="${p.atrasada ? 'color:var(--primary-deep);font-weight:700' : ''}">${t.fecha ? `Vence ${fmtD(t.fecha)}` : 'Sin vencimiento'}${p.atrasada ? ` · ${dias(p.atraso)} de atraso` : ''}</div>${sub.map(x => `<div class="small muted">${x}</div>`).join('')}</td>`;
+}
 function tablaTareas(T, vacio) {
   const H = hoy();
-  return `<div class="tablewrap"><table><thead><tr><th>Estado</th><th>Tipo</th><th>Tarea</th><th>Proyecto</th><th>Unidad y responsable</th><th>Fecha</th><th></th></tr></thead><tbody>
-  ${T.length ? T.map(t => { const venc = t.fecha && t.estado !== 'Completada' && t.fecha < H;
-    return `<tr><td><select aria-label="Estado de la tarea" data-action-change="estado-tarea" data-id="${esc(t.id)}" ${editable() ? '' : 'disabled'}>${R.TAREA_EST.map(e => `<option ${e === t.estado ? 'selected' : ''}>${e}</option>`).join('')}</select></td><td>${esc(t.tipo)}${t.sesion && ST.get('sesiones', t.sesion) ? `<div class="small muted">Sesión ${esc(mesLargo(ST.get('sesiones', t.sesion).mes))}</div>` : ''}</td><td style="min-width:240px;white-space:pre-wrap">${esc(t.desc)}</td><td>${t.proyecto === R.CARTERA ? 'Cartera' : `<button class="linkbtn" data-action="ficha" data-id="${esc(t.proyecto)}">${esc(lab(t.proyecto))}</button><div class="small muted">${esc(proy(t.proyecto) ? proy(t.proyecto).estado : '')}</div>`}</td><td>${esc(t.unidad || '')}<div class="${t.resp ? 'small muted' : 'small'}" style="${t.resp ? '' : 'color:var(--primary-deep);font-weight:700'}">${esc(t.resp || 'Sin responsable')}</div></td><td class="nowrap" style="${venc ? 'color:var(--primary-deep);font-weight:700' : ''}">${fmtD(t.fecha)}${venc ? ' · atrasada' : ''}</td><td>${editLink('tareas', t.id)}</td></tr>`; }).join('') : `<tr><td colspan="7" class="empty">${vacio || 'Sin tareas para los filtros seleccionados.'}</td></tr>`}
+  return `<div class="tablewrap"><table><thead><tr><th>Estado</th><th>Tipo</th><th>Tarea</th><th>Proyecto</th><th>Unidad y responsable</th><th>Plazo</th><th></th></tr></thead><tbody>
+  ${T.length ? T.map(t => `<tr><td><select aria-label="Estado de la tarea" data-action-change="estado-tarea" data-id="${esc(t.id)}" ${editable() ? '' : 'disabled'}>${R.TAREA_EST.map(e => `<option ${e === t.estado ? 'selected' : ''}>${e}</option>`).join('')}</select></td><td>${esc(t.tipo)}${t.sesion && ST.get('sesiones', t.sesion) ? `<div class="small muted">Sesión ${esc(mesLargo(ST.get('sesiones', t.sesion).mes))}</div>` : ''}</td><td style="min-width:240px;white-space:pre-wrap">${esc(t.desc)}</td><td>${t.proyecto === R.CARTERA ? 'Cartera' : `<button class="linkbtn" data-action="ficha" data-id="${esc(t.proyecto)}">${esc(lab(t.proyecto))}</button><div class="small muted">${esc(proy(t.proyecto) ? proy(t.proyecto).estado : '')}</div>`}</td><td>${esc(t.unidad || '')}<div class="${t.resp ? 'small muted' : 'small'}" style="${t.resp ? '' : 'color:var(--primary-deep);font-weight:700'}">${esc(t.resp || 'Sin responsable')}</div></td>${celdaPlazo(t, H)}<td>${editLink('tareas', t.id)}</td></tr>`).join('') : `<tr><td colspan="7" class="empty">${vacio || 'Sin tareas para los filtros seleccionados.'}</td></tr>`}
   </tbody></table></div>`;
 }
 function viewTareas() {
   const q = UI.tq.toLowerCase(); const o = { 'Pendiente': 0, 'En curso': 1, 'Completada': 2 };
-  const T = L('tareas').filter(t => (UI.tTipo === 'todos' || t.tipo === UI.tTipo) && (UI.tEst === 'todos' || (UI.tEst === 'abiertas' ? t.estado !== 'Completada' : t.estado === UI.tEst)) &&
+  const H = hoy(), est = t => UI.tEst === 'todos' || (UI.tEst === 'abiertas' ? t.estado !== 'Completada' : UI.tEst === 'atrasadas' ? plazoDe(t, H).atrasada : t.estado === UI.tEst);
+  const T = L('tareas').filter(t => (UI.tTipo === 'todos' || t.tipo === UI.tTipo) && est(t) &&
     (!q || [t.desc, t.resp, lab(t.proyecto)].join(' ').toLowerCase().includes(q))).sort((a, b) => o[a.estado] - o[b.estado] || (a.fecha || '9').localeCompare(b.fecha || '9'));
   return `<h2>Tareas y compromisos</h2>
   <p class="lede">Acciones de seguimiento derivadas de los resultados (formalización, acompañamiento, reformulación) y compromisos acordados en las sesiones DGI–DITT, en una sola lista.</p>
   <div class="toolbar">
     <label>Buscar<input type="search" id="tq" data-ui="tq" value="${esc(UI.tq)}" maxlength="${R.LIM.corto}" placeholder="Tarea, responsable o proyecto"></label>
     <label>Tipo${sel('tTipo', 'tTipo', R.TAREA_TIPOS.map(e => [e, e]), ['todos', 'Todos'])}</label>
-    <label>Estado${sel('tEst', 'tEst', [['abiertas', 'Abiertas']].concat(R.TAREA_EST.map(e => [e, e])), ['todos', 'Todos'])}</label>
+    <label>Estado${sel('tEst', 'tEst', [['abiertas', 'Abiertas'], ['atrasadas', 'Atrasadas']].concat(R.TAREA_EST.map(e => [e, e])), ['todos', 'Todos'])}</label>
     ${btn('Agregar tarea', 'data-action="nuevo" data-col="tareas"', 'primary')}
-  </div>${tablaTareas(T)}<p class="note">${T.length} tareas.</p>`;
+  </div>${resumenPlazos(T, H)}${tablaTareas(T)}<p class="note">${T.length} tareas. El atraso se cuenta en días corridos desde el vencimiento vigente hasta hoy o hasta la fecha de cumplimiento.</p>`;
+}
+// M8 (docs/MEJORAS.md): cumplimiento de plazos sobre las tareas del filtro actual.
+function resumenPlazos(T, H) {
+  const I = R.indicadoresTareas(T.map(t => ({ ...t, ingreso: ingresoTarea(t) })), H);
+  const n = v => v === null ? '—' : dias(Math.round(v));
+  return stripHTML([
+    [`${I.atrasadas} de ${I.abiertas}`, `Abiertas con plazo vencido${I.atrasadas ? ` · atraso mediano ${n(I.atrasoAbiertas)}` : ''}`],
+    [n(I.diasCumplimiento), `Tiempo mediano de cumplimiento, de ingreso a cierre (${I.conDias} completadas con fechas)`],
+    [`${I.aTiempo} de ${I.medibles}`, `Completadas dentro del plazo vigente; ${I.aTiempoOriginal} dentro del plazo original${I.medibles - I.aTiempo ? ` · atraso mediano ${n(I.atrasoCompletadas)}` : ''}`],
+    [I.reprogramadas, 'Tareas con vencimiento reprogramado']]);
 }
 
 function viewBitacora() {
@@ -550,6 +572,7 @@ document.addEventListener('click', async e => {
     if (d.proy) pre.proyecto = d.proy; if (d.tipo) pre.tipo = d.tipo; if (d.sesion) pre.sesion = d.sesion;
     if (['tareas', 'obligaciones', 'alertas', 'riesgos', 'bitacora'].includes(d.col)) { pre.fecha = d.col === 'tareas' || d.col === 'obligaciones' ? '' : hoy(); pre.estado = { tareas: 'Pendiente', obligaciones: 'Pendiente', alertas: 'Abierta', riesgos: 'Activo', bitacora: 'Abierto' }[d.col]; if (d.col === 'bitacora') pre.fecha = hoy(); }
     if (d.col === 'tareas' && !pre.tipo) { const p = proy(pre.proyecto); pre.tipo = p ? R.tareasSugeridas(p)[0] : 'Otra'; }
+    if (d.col === 'tareas') { const ses = d.sesion && ST.get('sesiones', d.sesion); pre.ingreso = (ses && ses.fecha) || hoy(); }
     if (d.col === 'tareas' && d.sesion) pre.unidad = 'DGI y DITT';
     if (d.col === 'proyectos') { pre.estado = d.estado || 'En evaluación'; pre.rol = 'Beneficiaria principal'; pre.conv = UI.conv !== 'todas' ? UI.conv : (L('convocatorias')[0] || {}).id || ''; if (pre.estado === 'Adjudicado') pre.fase = 'Por iniciar'; }
     if (d.col === 'convocatorias') pre.instrumento = 'FONIS';

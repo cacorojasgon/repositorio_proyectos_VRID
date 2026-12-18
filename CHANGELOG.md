@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.9.0 · 17-12-2026
+
+### Agregado
+- Plazos en «Tareas y compromisos»: fecha de ingreso (al crear se propone hoy o la fecha de la sesión), vencimiento del compromiso y fecha de cumplimiento, que se registra al marcar la tarea «Completada» y se borra al reabrirla. El primer vencimiento queda guardado como plazo original, sin edición en el formulario.
+- La columna «Plazo» muestra vencimiento, días de atraso, ingreso, días abierta o tiempo de cumplimiento y, si se postergó, el plazo original. Nuevo filtro «Atrasadas».
+- Indicador M8 sobre las tareas del filtro: abiertas con plazo vencido y su atraso mediano, tiempo mediano de cumplimiento, completadas dentro del plazo vigente y del original, y tareas reprogramadas. Ficha en `docs/MEJORAS.md`.
+
+### Cambiado
+- «Fecha compromiso» pasa a llamarse «Vencimiento del compromiso». Los compromisos sin fecha de ingreso toman la de su sesión; las demás tareas anteriores muestran «Ingreso sin dato» hasta completarla.
+
 ## 0.8.0 · 17-12-2026
 
 ### Agregado
