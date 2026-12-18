@@ -161,7 +161,7 @@ test('tareas: vencimiento, atraso y fecha de cumplimiento al completar', async (
   assert.match(t4, /Plazo original 20-06-2026/); assert.match(t4, /Cumplida 05-07-2026 · 34 días · 5 días de atraso/);
   // Filtro de atrasadas.
   await page.locator('#tEst').selectOption('atrasadas');
-  await page.waitForFunction(() => document.querySelectorAll('#main tbody select[data-action-change="estado-tarea"]').length >= 1);
+  await page.waitForFunction(() => !document.querySelector('#main select[data-id="t4"]') && document.querySelector('#main select[data-id="t6"]'));
   const ids = await main.locator('tbody select[data-action-change="estado-tarea"]').evaluateAll(s => s.map(x => x.dataset.id));
   assert.ok(ids.includes('t6')); assert.ok(!ids.includes('t4'));
   // Completar desde el listado registra la fecha de cumplimiento de hoy.
